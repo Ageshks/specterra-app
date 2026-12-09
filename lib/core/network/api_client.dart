@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
@@ -104,6 +106,28 @@ class ApiClient {
     );
   }
 
+  Future<Uint8List> getBytes(String path, {Map<String, String>? query}) async {
+    final response = await _sendWithRefresh(
+      path,
+      (headers) => _http.get(uri(path, query), headers: headers),
+      json: false,
+      timeout: ApiConfig.uploadTimeout,
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      dynamic data;
+      try {
+        data = response.body.isEmpty ? null : jsonDecode(response.body);
+      } catch (_) {
+        data = response.body;
+      }
+      throw ApiException(
+        _errorMessage(data, response.statusCode),
+        statusCode: response.statusCode,
+      );
+    }
+    return response.bodyBytes;
+  }
+
   Future<dynamic> post(String path, {Object? body}) async {
     return _decode(
       await _sendWithRefresh(
@@ -163,18 +187,20 @@ class ApiClient {
     Duration? timeout,
   }) async {
     final requestTimeout = timeout ?? ApiConfig.timeout;
-    var response = await send(
-      _headers(json: json),
-    ).timeout(requestTimeout);
+    final sentWith = _token;
+    var response = await send(_headers(json: json)).timeout(requestTimeout);
     if (response.statusCode == 401 &&
         _refreshToken != null &&
         !path.endsWith('/auth/refresh')) {
-      final refreshed = await (_refreshing ??= _refresh());
-      _refreshing = null;
+      // Another request may already have rotated the token while this one
+      // was in flight: just retry with the new token instead of spending the
+      // (single-use) refresh token again.
+      final refreshed = _token != sentWith ||
+          await (_refreshing ??= _refresh().whenComplete(
+            () => _refreshing = null,
+          ));
       if (refreshed) {
-        response = await send(
-          _headers(json: json),
-        ).timeout(requestTimeout);
+        response = await send(_headers(json: json)).timeout(requestTimeout);
       }
     }
     return response;
@@ -209,6 +235,13 @@ class ApiClient {
         refreshToken: _refreshToken,
       );
       return true;
+    } on TimeoutException {
+      // Offline (e.g. radio still waking up after the app was backgrounded):
+      // surface a network error rather than a 401, so callers keep the
+      // session instead of signing the user out.
+      rethrow;
+    } on http.ClientException {
+      rethrow;
     } catch (_) {
       return false;
     }

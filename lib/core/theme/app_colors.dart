@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// SPECTERRA brand palette: emerald / olive greens with pale mint surfaces
 /// and charcoal typography, derived from the supplied reference designs.

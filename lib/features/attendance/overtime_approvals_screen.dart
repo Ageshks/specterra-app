@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/network/api_client.dart';
 import '../../core/theme/app_colors.dart';
@@ -45,8 +45,9 @@ class _OvertimeApprovalsScreenState extends State<OvertimeApprovalsScreen> {
     if (_scroll.position.extentAfter < 260 &&
         !_loading &&
         !_loadingMore &&
-        _hasMore)
+        _hasMore) {
       _load();
+    }
   }
 
   Future<void> _load({bool reset = false}) async {
@@ -76,7 +77,7 @@ class _OvertimeApprovalsScreenState extends State<OvertimeApprovalsScreen> {
         _loadingMore = false;
       });
     } on ApiException catch (error) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _error = error.statusCode == 403
               ? 'You do not have permission to review overtime requests for this team or company.'
@@ -84,13 +85,15 @@ class _OvertimeApprovalsScreenState extends State<OvertimeApprovalsScreen> {
           _loading = false;
           _loadingMore = false;
         });
+      }
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _error = error.toString();
           _loading = false;
           _loadingMore = false;
         });
+      }
     }
   }
 
@@ -129,7 +132,7 @@ class _OvertimeApprovalsScreenState extends State<OvertimeApprovalsScreen> {
       );
       await _load(reset: true);
     } on ApiException catch (error) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -139,11 +142,13 @@ class _OvertimeApprovalsScreenState extends State<OvertimeApprovalsScreen> {
             ),
           ),
         );
+      }
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text(error.toString())));
+      }
     } finally {
       if (mounted) setState(() => _deciding = null);
     }
@@ -184,11 +189,12 @@ class _OvertimeApprovalsScreenState extends State<OvertimeApprovalsScreen> {
                     ),
                     itemCount: _requests.length + (_loadingMore ? 1 : 0),
                     itemBuilder: (context, index) {
-                      if (index == _requests.length)
+                      if (index == _requests.length) {
                         return const Padding(
                           padding: EdgeInsets.all(20),
                           child: Center(child: CircularProgressIndicator()),
                         );
+                      }
                       final request = _requests[index];
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 10),

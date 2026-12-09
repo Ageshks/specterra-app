@@ -82,6 +82,7 @@ class AuthService {
   Future<CustomerAuthSession> signUp({
     required String name,
     required String identifier,
+    String? phone,
     required String password,
     required String confirmPassword,
   }) async {
@@ -95,6 +96,11 @@ class AuthService {
     // by the server with "email must be an email").
     if (!isEmail) {
       throw const AuthFailure('Enter a valid email address.');
+    }
+    final trimmedPhone = phone?.trim() ?? '';
+    if (trimmedPhone.isNotEmpty &&
+        !RegExp(r'^\+?[0-9][0-9\s\-]{6,14}[0-9]$').hasMatch(trimmedPhone)) {
+      throw const AuthFailure('Enter a valid contact number.');
     }
     if (password.length < 8) {
       throw const AuthFailure('Password must be at least 8 characters.');
@@ -118,6 +124,7 @@ class AuthService {
           'lastName': names[1],
           // Server rejects unknown keys, so only send what it accepts.
           'email': id,
+          if (trimmedPhone.isNotEmpty) 'phone': trimmedPhone,
           'password': password,
         },
       );

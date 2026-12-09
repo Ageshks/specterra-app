@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Availability of a staff member. Only [StaffAvailability.available] can be
 /// selected as a transfer target (spec §3).

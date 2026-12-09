@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -88,6 +88,7 @@ void main() {
             expect(request.url.path, '/api/v1/products');
             expect(request.url.queryParameters, {
               'companySlug': 'north-company',
+              'limit': '100',
             });
             return http.Response(
               jsonEncode({
@@ -142,6 +143,36 @@ void main() {
       );
     });
   });
+
+  test(
+    'customer profile includes the company slug used by product browsing',
+    () async {
+      final client = ApiClient(
+        baseUrl: 'http://example.com/api/v1',
+        httpClient: MockClient((request) async {
+          expect(request.url.path, '/api/v1/customers/me/profile');
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {
+                'contactName': 'Sam Customer',
+                'email': 'sam@example.com',
+                'company': {'slug': 'north-company'},
+                'user': {'firstName': 'Sam', 'lastName': 'Customer'},
+              },
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      )..setToken('token');
+
+      final customer = await SpecterraRepository(api: client).fetchCustomer();
+
+      expect(customer.name, 'Sam Customer');
+      expect(customer.companySlug, 'north-company');
+    },
+  );
 
   group('SpecterraRepository.confirmBooking product handling', () {
     final service = WaterService(

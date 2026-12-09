@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
@@ -171,6 +171,26 @@ class _LeaveApplicationScreenState extends State<LeaveApplicationScreen> {
                           DropdownMenuItem(
                             value: 'ANNUAL',
                             child: Text('Annual leave'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'CASUAL',
+                            child: Text('Casual leave'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'SICK',
+                            child: Text('Sick leave'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'EMERGENCY',
+                            child: Text('Emergency leave'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'COMPENSATORY',
+                            child: Text('Compensatory leave'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'HALF_DAY',
+                            child: Text('Half day'),
                           ),
                         ],
                         onChanged: _submitting

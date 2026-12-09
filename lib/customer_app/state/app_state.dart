@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
+import 'package:http/http.dart' as http;
 
 import '../../core/network/api_client.dart';
 import '../../core/session_store.dart';
@@ -94,6 +97,7 @@ class AppController extends ChangeNotifier {
   Future<bool> signUp({
     required String name,
     required String identifier,
+    String? phone,
     required String password,
     required String confirmPassword,
   }) async {
@@ -104,6 +108,7 @@ class AppController extends ChangeNotifier {
       final session = await authService.signUp(
         name: name,
         identifier: identifier,
+        phone: phone,
         password: password,
         confirmPassword: confirmPassword,
       );
@@ -195,9 +200,39 @@ class AppController extends ChangeNotifier {
         return false;
       }
       // Offline or server hiccup — keep the session and load what we can.
+    } on TimeoutException catch (error) {
+      debugPrint('Customer session check timed out: $error');
+    } on http.ClientException catch (error) {
+      debugPrint('Customer session check failed: $error');
     }
     _status = AuthStatus.authenticated;
     notifyListeners();
+    await loadAll();
+    return true;
+  }
+
+  /// Revalidates the current customer session and reloads dashboard data
+  /// when the app returns to the foreground.
+  Future<bool> resumeSession() async {
+    if (!isAuthenticated || !authService.api.hasToken) return false;
+    _data = _data.copyWith(isLoadingData: true, clearError: true);
+    notifyListeners();
+    try {
+      final raw = await authService.api.get('/auth/me');
+      final user = extractUserMap(raw);
+      if (user != null) {
+        _data = _data.copyWith(customer: Customer.fromJson(user));
+      }
+    } on ApiException catch (error) {
+      if (error.statusCode == 401 || error.statusCode == 403) {
+        signOut();
+        return false;
+      }
+    } on TimeoutException catch (error) {
+      debugPrint('Customer session check timed out: $error');
+    } on http.ClientException catch (error) {
+      debugPrint('Customer session check failed: $error');
+    }
     await loadAll();
     return true;
   }
@@ -269,7 +304,15 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> reload() => loadAll();
+  Future<void> reload() async {
+    if (!isAuthenticated) {
+      await loadAll();
+      return;
+    }
+
+    final restored = await resumeSession();
+    if (!restored && isAuthenticated) signOut();
+  }
 
   /// Cancels a booking. Returns false when the repository call fails.
   Future<bool> cancelBooking(String bookingId) async {

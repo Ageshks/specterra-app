@@ -1,8 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
-import '../../data/models/enums.dart';
 import '../../data/models/models.dart';
 import '../../data/staff_repository.dart';
 import '../../state/app_controller.dart';
@@ -11,11 +10,7 @@ import '../../widgets/common_widgets.dart';
 import 'transfer_submitted_screen.dart';
 import 'transfer_widgets.dart';
 
-/// "Transfer Work" screen (spec §3, §4).
-///
-/// An employee can never decline work, so this is the only escape hatch from
-/// an assignment. It enforces the three-step contract: pick an available
-/// colleague, give a mandatory reason, confirm.
+/// Sends an unavailable assignment to the manager for reassignment.
 class TransferWorkScreen extends StatefulWidget {
   const TransferWorkScreen({super.key, required this.job});
 
@@ -28,7 +23,6 @@ class TransferWorkScreen extends StatefulWidget {
 class _TransferWorkScreenState extends State<TransferWorkScreen> {
   final _reasonController = TextEditingController();
   final _reasonFocus = FocusNode();
-  String? _selectedStaffId;
   String? _selectedReason;
   bool _showReasonError = false;
   String? _formError;
@@ -48,9 +42,7 @@ class _TransferWorkScreenState extends State<TransferWorkScreen> {
     super.dispose();
   }
 
-  /// Both the staff selection and the note are required before submitting.
   bool get _canSubmit =>
-      _selectedStaffId != null &&
       _selectedReason != null &&
       _reasonController.text.trim().isNotEmpty;
 
@@ -67,9 +59,7 @@ class _TransferWorkScreenState extends State<TransferWorkScreen> {
     if (!_canSubmit) {
       setState(() {
         _showReasonError = true;
-        _formError = _selectedStaffId == null
-            ? 'Select an available staff member to transfer this work.'
-            : _selectedReason == null
+        _formError = _selectedReason == null
             ? 'Select a reason for transferring this work.'
             : null;
       });
@@ -83,7 +73,6 @@ class _TransferWorkScreenState extends State<TransferWorkScreen> {
     final controller = AppScope.read(context);
     final result = await controller.requestTransfer(
       workId: widget.job.id,
-      requestedStaffId: _selectedStaffId!,
       reason: '$_selectedReason — ${_reasonController.text.trim()}',
     );
     if (!mounted) return;
@@ -102,21 +91,8 @@ class _TransferWorkScreenState extends State<TransferWorkScreen> {
     );
   }
 
-  /// §5 — "Confirm Work Transfer?" recap of work, current staff, new staff
-  /// and the reason.
+  /// Confirms the manager reassignment request and reason before submission.
   Future<bool?> _confirmDialog(BuildContext context) {
-    final staff = AppScope.of(context).data.staff.firstWhere(
-      (s) => s.id == _selectedStaffId,
-      orElse: () => const StaffMember(
-        id: '',
-        employeeId: '',
-        name: '',
-        role: '',
-        department: '',
-        availability: StaffAvailability.offline,
-        assignedJobs: 0,
-      ),
-    );
     final employee = AppScope.of(context).data.employee;
 
     return showDialog<bool>(
@@ -127,7 +103,7 @@ class _TransferWorkScreenState extends State<TransferWorkScreen> {
             borderRadius: BorderRadius.circular(AppTheme.radiusMd),
           ),
           title: const Text(
-            'Confirm Work Transfer?',
+            'Request Work Reassignment?',
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
           ),
           content: SingleChildScrollView(
@@ -158,7 +134,10 @@ class _TransferWorkScreenState extends State<TransferWorkScreen> {
                   label: 'Current Staff',
                   value: employee?.name ?? '-',
                 ),
-                TransferDialogRow(label: 'New Staff', value: staff.name),
+                const TransferDialogRow(
+                  label: 'New Staff',
+                  value: 'Assigned by your manager',
+                ),
                 const SizedBox(height: 6),
                 const Text(
                   'Transfer Reason',
@@ -207,8 +186,6 @@ class _TransferWorkScreenState extends State<TransferWorkScreen> {
     final controller = AppScope.of(context);
     final data = controller.data;
     final busy = data.busy;
-    final available = data.availableStaff;
-
     return Scaffold(
       appBar: AppBar(
         title: const Text('Transfer Work'),
@@ -224,8 +201,8 @@ class _TransferWorkScreenState extends State<TransferWorkScreen> {
         ),
         children: [
           const Text(
-            'If you are unable to complete this assignment, transfer it to '
-            'an available staff member.',
+            'If you are unavailable, send the assignment to your manager. '
+            'They will choose another eligible staff member.',
             style: TextStyle(
               color: AppColors.muted,
               fontSize: 13.5,
@@ -236,45 +213,7 @@ class _TransferWorkScreenState extends State<TransferWorkScreen> {
           const SectionHeader(title: 'Work Information'),
           WorkSummaryCard(job: widget.job, currentStaff: data.employee?.name),
           const SizedBox(height: 22),
-          SectionHeader(
-            title: 'Select Available Staff',
-            trailing: Text(
-              '${available.length} available',
-              style: const TextStyle(
-                color: AppColors.muted,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          if (available.isEmpty)
-            data.staffError != null
-                ? InfoCallout(
-                    message:
-                        'Could not load transfer recipients: '
-                        '${data.staffError}',
-                    icon: Icons.error_outline_rounded,
-                    tone: CalloutTone.danger,
-                  )
-                : const NoStaffAvailableCard()
-          else
-            ...data.staff.map(
-              (staff) => Padding(
-                padding: const EdgeInsets.only(bottom: 9),
-                child: StaffChoiceCard(
-                  staff: staff,
-                  selected: staff.id == _selectedStaffId,
-                  // §3 — only Available staff may be chosen.
-                  onTap: staff.isSelectable
-                      ? () => setState(() {
-                          _selectedStaffId = staff.id;
-                          _formError = null;
-                        })
-                      : null,
-                ),
-              ),
-            ),
-          const SizedBox(height: 14),
+          const SectionHeader(title: 'Why are you unavailable?'),
           DropdownButtonFormField<String>(
             initialValue: _selectedReason,
             decoration: const InputDecoration(
@@ -322,17 +261,16 @@ class _TransferWorkScreenState extends State<TransferWorkScreen> {
           const SizedBox(height: 18),
           // §6 — be explicit that the manager is involved.
           InfoCallout(
-            message: AttendancePolicy.transfersRequireManagerApproval
-                ? 'This request will be sent to your manager for approval. '
-                      'The work stays assigned to you until they decide.'
-                : 'Your manager will be notified of this transfer.',
+            message:
+                'Your manager will be notified and reassign the work. '
+                'It stays assigned to you until reassignment is complete.',
             icon: Icons.hourglass_top_rounded,
             tone: CalloutTone.warning,
           ),
           const SizedBox(height: 20),
           PrimaryButton(
-            label: 'TRANSFER WORK',
-            icon: Icons.swap_horiz_rounded,
+            label: 'REQUEST REASSIGNMENT',
+            icon: Icons.send_rounded,
             busy: busy,
             onPressed: _submit,
           ),

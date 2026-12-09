@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/brand_config.dart';
 import '../../core/theme/app_colors.dart';
@@ -19,15 +19,18 @@ class _SignUpScreenState extends State<SignUpScreen> {
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _identifier = TextEditingController();
+  final _phone = TextEditingController();
   final _password = TextEditingController();
   final _confirmPassword = TextEditingController();
   bool _acceptTerms = false;
   bool _obscure = true;
+  bool _obscureConfirm = true;
 
   @override
   void dispose() {
     _name.dispose();
     _identifier.dispose();
+    _phone.dispose();
     _password.dispose();
     _confirmPassword.dispose();
     super.dispose();
@@ -45,6 +48,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
     final success = await controller.signUp(
       name: _name.text,
       identifier: _identifier.text,
+      phone: _phone.text,
       password: _password.text,
       confirmPassword: _confirmPassword.text,
     );
@@ -132,6 +136,25 @@ class _SignUpScreenState extends State<SignUpScreen> {
                 ),
                 const SizedBox(height: 14),
                 TextFormField(
+                  controller: _phone,
+                  keyboardType: TextInputType.phone,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    hintText: 'Contact number',
+                    prefixIcon: Icon(Icons.phone_outlined),
+                  ),
+                  validator: (value) {
+                    final text = (value ?? '').trim();
+                    if (text.isEmpty) return null;
+                    return RegExp(
+                          r'^\+?[0-9][0-9\s\-]{6,14}[0-9]$',
+                        ).hasMatch(text)
+                        ? null
+                        : 'Enter a valid contact number';
+                  },
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
                   controller: _password,
                   obscureText: _obscure,
                   textInputAction: TextInputAction.next,
@@ -163,12 +186,24 @@ class _SignUpScreenState extends State<SignUpScreen> {
                 const SizedBox(height: 14),
                 TextFormField(
                   controller: _confirmPassword,
-                  obscureText: _obscure,
+                  obscureText: _obscureConfirm,
                   textInputAction: TextInputAction.done,
                   onFieldSubmitted: (_) => _submit(),
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     hintText: 'Confirm Password',
-                    prefixIcon: Icon(Icons.lock_reset_rounded),
+                    prefixIcon: const Icon(Icons.lock_reset_rounded),
+                    suffixIcon: IconButton(
+                      tooltip: _obscureConfirm
+                          ? 'Show password'
+                          : 'Hide password',
+                      onPressed: () =>
+                          setState(() => _obscureConfirm = !_obscureConfirm),
+                      icon: Icon(
+                        _obscureConfirm
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                      ),
+                    ),
                   ),
                   validator: (value) =>
                       value != _password.text ? 'Passwords do not match' : null,

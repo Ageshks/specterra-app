@@ -279,7 +279,6 @@ void main() {
       expect(requests[1].method, 'PATCH');
       expect(requests[1].url.path, '/api/v1/service-reports/report-4');
       expect(jsonDecode(requests[1].body), {
-        'workOrderId': 'order-4',
         'workSummary': 'Repaired the pump',
         'workPerformed': 'Replaced the worn seal and tested the unit.',
       });
@@ -348,9 +347,7 @@ void main() {
               'imageUrl': '/uploads/work-photos/repair.jpg',
               'thumbnailUrl': '/uploads/work-photos/repair-thumb.jpg',
             },
-            {
-              'imageUrl': 'https://res.cloudinary.com/demo/older-photo.jpg',
-            },
+            {'imageUrl': 'https://res.cloudinary.com/demo/older-photo.jpg'},
           ],
         },
       },

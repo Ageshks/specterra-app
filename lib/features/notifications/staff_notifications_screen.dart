@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
@@ -11,6 +11,7 @@ import '../billing/billing_screens.dart';
 import '../attendance/overtime_history_screen.dart';
 import '../jobs/service_report_create_screen.dart';
 import '../../core/network/api_client.dart';
+import '../../core/notifications/notification_router.dart';
 
 class StaffNotificationsScreen extends StatefulWidget {
   const StaffNotificationsScreen({super.key});
@@ -160,7 +161,15 @@ class _StaffNotificationsScreenState extends State<StaffNotificationsScreen> {
           ).showSnackBar(SnackBar(content: Text(error.message)));
         }
       }
-    } else {
+    } else if (await openNotificationTarget(
+      Navigator.of(context),
+      AppScope.read(context),
+      type: notification.type,
+      referenceType: notification.referenceType,
+      referenceId: notification.referenceId,
+    )) {
+      // Opened the work, office work or attendance screen.
+    } else if (mounted) {
       showDialog<void>(
         context: context,
         builder: (context) => AlertDialog(

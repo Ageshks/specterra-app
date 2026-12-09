@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
@@ -17,6 +17,7 @@ import '../transfer/transfer_history_screen.dart';
 import '../leave/leave_application_screen.dart';
 import '../expenses/expense_claims_screen.dart';
 import '../notifications/staff_notifications_screen.dart';
+import 'office_tasks_screen.dart';
 import 'attendance_card.dart';
 import 'dashboard_widgets.dart';
 
@@ -127,6 +128,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   onNotifications: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
                       builder: (_) => const StaffNotificationsScreen(),
+                    ),
+                  ),
+                  onOfficeTasks: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const OfficeTasksScreen(),
                     ),
                   ),
                 ),

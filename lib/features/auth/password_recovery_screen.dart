@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/network/api_client.dart';
@@ -48,6 +48,7 @@ class _PasswordRecoveryScreenState extends State<PasswordRecoveryScreen> {
   bool _complete = false;
   bool _busy = false;
   bool _showPassword = false;
+  bool _showConfirmPassword = false;
   String? _error;
 
   @override
@@ -245,12 +246,25 @@ class _PasswordRecoveryScreenState extends State<PasswordRecoveryScreen> {
           const SizedBox(height: 12),
           TextFormField(
             controller: _confirmPassword,
-            obscureText: !_showPassword,
+            obscureText: !_showConfirmPassword,
             textInputAction: TextInputAction.done,
             onFieldSubmitted: (_) => _resetPassword(),
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'Confirm new password',
-              prefixIcon: Icon(Icons.lock_outline_rounded),
+              prefixIcon: const Icon(Icons.lock_outline_rounded),
+              suffixIcon: IconButton(
+                tooltip: _showConfirmPassword
+                    ? 'Hide password'
+                    : 'Show password',
+                onPressed: () => setState(
+                  () => _showConfirmPassword = !_showConfirmPassword,
+                ),
+                icon: Icon(
+                  _showConfirmPassword
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                ),
+              ),
             ),
             validator: (value) =>
                 value == _password.text ? null : 'Passwords do not match.',
@@ -333,6 +347,9 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
   final _next = TextEditingController();
   final _confirm = TextEditingController();
   bool _busy = false;
+  bool _showCurrentPassword = false;
+  bool _showNextPassword = false;
+  bool _showConfirmPassword = false;
   String? _error;
 
   @override
@@ -390,29 +407,71 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
             const SizedBox(height: 18),
             TextFormField(
               controller: _current,
-              obscureText: true,
+              obscureText: !_showCurrentPassword,
               textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(labelText: 'Current password'),
+              decoration: InputDecoration(
+                labelText: 'Current password',
+                suffixIcon: IconButton(
+                  tooltip: _showCurrentPassword
+                      ? 'Hide password'
+                      : 'Show password',
+                  onPressed: () => setState(
+                    () => _showCurrentPassword = !_showCurrentPassword,
+                  ),
+                  icon: Icon(
+                    _showCurrentPassword
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                  ),
+                ),
+              ),
               validator: (value) =>
                   (value ?? '').isEmpty ? 'Enter your current password.' : null,
             ),
             const SizedBox(height: 14),
             TextFormField(
               controller: _next,
-              obscureText: true,
+              obscureText: !_showNextPassword,
               maxLength: 72,
               textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(labelText: 'New password'),
+              decoration: InputDecoration(
+                labelText: 'New password',
+                suffixIcon: IconButton(
+                  tooltip: _showNextPassword
+                      ? 'Hide password'
+                      : 'Show password',
+                  onPressed: () =>
+                      setState(() => _showNextPassword = !_showNextPassword),
+                  icon: Icon(
+                    _showNextPassword
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                  ),
+                ),
+              ),
               validator: (value) => _newPasswordError(value ?? ''),
             ),
             const SizedBox(height: 14),
             TextFormField(
               controller: _confirm,
-              obscureText: true,
+              obscureText: !_showConfirmPassword,
               textInputAction: TextInputAction.done,
               onFieldSubmitted: (_) => _submit(),
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Confirm new password',
+                suffixIcon: IconButton(
+                  tooltip: _showConfirmPassword
+                      ? 'Hide password'
+                      : 'Show password',
+                  onPressed: () => setState(
+                    () => _showConfirmPassword = !_showConfirmPassword,
+                  ),
+                  icon: Icon(
+                    _showConfirmPassword
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                  ),
+                ),
               ),
               validator: (value) =>
                   value == _next.text ? null : 'Passwords do not match.',

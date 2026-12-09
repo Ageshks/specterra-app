@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Signed-in customer profile.
 @immutable
@@ -36,10 +36,19 @@ class Customer {
       return fallback;
     }
 
-    var name = pick(['name', 'fullName', 'full_name']);
+    var name = pick(['name', 'fullName', 'full_name', 'contactName']);
     if (name.isEmpty) {
-      final first = pick(['firstName', 'first_name']);
-      final last = pick(['lastName', 'last_name']);
+      final user = json['user'] is Map
+          ? Map<String, dynamic>.from(json['user'] as Map)
+          : const <String, dynamic>{};
+      final first = pick([
+        'firstName',
+        'first_name',
+      ], user['firstName']?.toString() ?? '');
+      final last = pick([
+        'lastName',
+        'last_name',
+      ], user['lastName']?.toString() ?? '');
       name = ('$first $last').trim();
     }
     if (name.isEmpty) name = 'Customer';
@@ -49,8 +58,8 @@ class Customer {
       initials = parts.length > 1
           ? (parts.first[0] + parts.last[0]).toUpperCase()
           : name.isNotEmpty
-              ? name[0].toUpperCase()
-              : '?';
+          ? name[0].toUpperCase()
+          : '?';
     }
     final profileCustomer = json['customer'];
     final profileCustomerMap = profileCustomer is Map
@@ -70,12 +79,22 @@ class Customer {
               (company is String ? company : ''))
           .toString(),
     );
+    final registrationDate = pick([
+      'memberSince',
+      'member_since',
+      'joinedOn',
+      'createdAt',
+      'created_at',
+    ]);
+    final dateOnly = registrationDate.length >= 10
+        ? registrationDate.substring(0, 10)
+        : registrationDate;
     return Customer(
       name: name,
       email: pick(['email', 'emailAddress', 'email_address']),
       phone: pick(['phone', 'phoneNumber', 'phone_number', 'mobile']),
       plan: pick(['plan', 'membershipPlan', 'membership_plan'], 'Standard'),
-      memberSince: pick(['memberSince', 'member_since', 'joinedOn'], ''),
+      memberSince: dateOnly,
       initials: initials,
       companySlug: companySlug.isEmpty ? null : companySlug,
     );
@@ -159,7 +178,6 @@ Map<String, dynamic>? extractUserMap(dynamic decoded) {
   return null;
 }
 
-
 /// Saved installation / billing address (a backend "service location").
 @immutable
 class ServiceAddress {
@@ -204,21 +222,20 @@ class ServiceAddress {
     String? contactPerson,
     String? contactNumber,
     String? instructions,
-  }) =>
-      ServiceAddress(
-        id: id ?? this.id,
-        label: label ?? this.label,
-        lines: lines ?? this.lines,
-        icon: icon ?? this.icon,
-        isDefault: isDefault ?? this.isDefault,
-        city: city ?? this.city,
-        state: state ?? this.state,
-        pincode: pincode ?? this.pincode,
-        isActive: isActive ?? this.isActive,
-        contactPerson: contactPerson ?? this.contactPerson,
-        contactNumber: contactNumber ?? this.contactNumber,
-        instructions: instructions ?? this.instructions,
-      );
+  }) => ServiceAddress(
+    id: id ?? this.id,
+    label: label ?? this.label,
+    lines: lines ?? this.lines,
+    icon: icon ?? this.icon,
+    isDefault: isDefault ?? this.isDefault,
+    city: city ?? this.city,
+    state: state ?? this.state,
+    pincode: pincode ?? this.pincode,
+    isActive: isActive ?? this.isActive,
+    contactPerson: contactPerson ?? this.contactPerson,
+    contactNumber: contactNumber ?? this.contactNumber,
+    instructions: instructions ?? this.instructions,
+  );
 
   /// Parses a backend service-location payload.
   factory ServiceAddress.fromJson(Map<String, dynamic> json) {
@@ -256,11 +273,15 @@ class ServiceAddress {
       state: state.isEmpty ? null : state,
       pincode: pincode.isEmpty ? null : pincode,
       isActive: isActive,
-      contactPerson: pick(['contactPerson']).isEmpty ? null : pick(['contactPerson']),
+      contactPerson: pick(['contactPerson']).isEmpty
+          ? null
+          : pick(['contactPerson']),
       contactNumber: pick(['contactNumber', 'phone', 'mobile']).isEmpty
           ? null
           : pick(['contactNumber', 'phone', 'mobile']),
-      instructions: pick(['instructions', 'notes']).isEmpty ? null : pick(['instructions', 'notes']),
+      instructions: pick(['instructions', 'notes']).isEmpty
+          ? null
+          : pick(['instructions', 'notes']),
     );
   }
 }

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
@@ -368,7 +368,9 @@ class RequestCard extends StatelessWidget {
                 child: DetailRow(
                   icon: Icons.person_add_alt_rounded,
                   label: 'Requested Staff',
-                  value: request.requestedStaffName,
+                  value: request.requestedStaffName.isEmpty
+                      ? 'Manager to assign'
+                      : request.requestedStaffName,
                 ),
               ),
             ],

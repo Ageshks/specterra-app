@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
@@ -154,12 +154,22 @@ class BookingDetailScreen extends StatelessWidget {
             )
           else if (resolved.status == BookingStatus.completed)
             OutlinedButton.icon(
-              onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Invoice download coming soon'),
-                  behavior: SnackBarBehavior.floating,
-                ),
-              ),
+              onPressed: () async {
+                try {
+                  final savedPath = await CustomerScope.of(
+                    context,
+                  ).repository.downloadCustomerInvoiceForBooking(resolved.id);
+                  if (!context.mounted || savedPath == null) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Invoice saved.')),
+                  );
+                } on Object catch (error) {
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(SnackBar(content: Text(error.toString())));
+                }
+              },
               icon: const Icon(Icons.receipt_long_rounded, size: 18),
               label: const Text('Download invoice'),
             ),

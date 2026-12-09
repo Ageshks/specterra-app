@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
+import '../../core/attendance_policy.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
@@ -62,11 +63,12 @@ class _OvertimeHistoryScreenState extends State<OvertimeHistoryScreen> {
     // details from being displayed.
     try {
       final entries = await historyRequest;
-      if (mounted)
+      if (mounted) {
         setState(() {
           _entries = entries;
           _historyError = null;
         });
+      }
     } catch (error) {
       if (mounted) setState(() => _historyError = error.toString());
     }
@@ -77,103 +79,150 @@ class _OvertimeHistoryScreenState extends State<OvertimeHistoryScreen> {
     final eligibility = _eligibility;
     if (eligibility == null ||
         !eligibility.canApply ||
-        eligibility.existingRequest != null)
+        eligibility.existingRequest != null) {
       return;
+    }
     final reason = TextEditingController();
-    final autoCheckedOut = _todayAttendance?.isAutoCheckedOut == true;
-    final duration = TextEditingController(text: '60');
-    var breakMinutes = 0;
+    // Overtime is the time after regular hours (5:30 PM) until work ended.
+    var start = const TimeOfDay(
+      hour: AttendanceTiming.workdayEndMinutes ~/ 60,
+      minute: AttendanceTiming.workdayEndMinutes % 60,
+    );
+    final nowTime = TimeOfDay.now();
+    TimeOfDay? end =
+        _minutes(nowTime) > AttendanceTiming.workdayEndMinutes ? nowTime : null;
+    String? timeError;
     final formKey = GlobalKey<FormState>();
+
+    String? validateSpan() {
+      if (end == null) return 'Select when your overtime ended.';
+      if (_minutes(start) < AttendanceTiming.workdayEndMinutes) {
+        return 'Overtime must start at or after 5:30 PM.';
+      }
+      if (_minutes(end!) <= _minutes(start)) {
+        return 'End time must be after the start time.';
+      }
+      return null;
+    }
+
     final accepted = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Apply for overtime'),
-          content: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (autoCheckedOut) ...[
-                  TextFormField(
-                    controller: duration,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Overtime worked (minutes)',
-                      hintText: 'For example, 60',
-                      border: OutlineInputBorder(),
+        builder: (context, setDialogState) {
+          Future<void> pick({required bool isStart}) async {
+            final picked = await showTimePicker(
+              context: context,
+              initialTime: isStart ? start : (end ?? start),
+              helpText: isStart ? 'Overtime started' : 'Overtime ended',
+            );
+            if (picked == null) return;
+            setDialogState(() {
+              if (isStart) {
+                start = picked;
+              } else {
+                end = picked;
+              }
+              timeError = null;
+            });
+          }
+
+          final span = end == null ? null : _minutes(end!) - _minutes(start);
+          return AlertDialog(
+            title: const Text('Apply for overtime'),
+            content: SingleChildScrollView(
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Regular hours are 9:00 AM – 5:30 PM. Enter the time you '
+                      'worked after 5:30 PM. Approved overtime first makes up '
+                      'any hours you are short today; the rest counts as overtime.',
+                      style: TextStyle(color: AppColors.muted, fontSize: 12.5),
                     ),
-                    validator: (value) {
-                      final minutes = int.tryParse(value?.trim() ?? '');
-                      if (minutes == null || minutes < 1) {
-                        return 'Enter a duration in minutes.';
-                      }
-                      return minutes > 720
-                          ? 'Maximum duration is 720 minutes.'
-                          : null;
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                TextFormField(
-                  controller: reason,
-                  maxLines: 3,
-                  maxLength: 1000,
-                  decoration: const InputDecoration(
-                    labelText: 'Reason',
-                    border: OutlineInputBorder(),
-                  ),
-                  validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Please enter a reason.'
-                      : null,
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<int>(
-                  value: breakMinutes,
-                  decoration: const InputDecoration(
-                    labelText: 'Break taken',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: const [
-                    DropdownMenuItem(value: 0, child: Text('No break')),
-                    DropdownMenuItem(value: 60, child: Text('60 minutes')),
+                    const SizedBox(height: 12),
+                    _TimeField(
+                      label: 'Start time',
+                      value: start.format(context),
+                      onTap: () => pick(isStart: true),
+                    ),
+                    const SizedBox(height: 10),
+                    _TimeField(
+                      label: 'End time',
+                      value: end?.format(context) ?? 'Select',
+                      onTap: () => pick(isStart: false),
+                    ),
+                    if (span != null && span > 0)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          'Overtime: ${span ~/ 60}h ${span % 60}m',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    if (timeError case final error?)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          error,
+                          style: const TextStyle(
+                            color: AppColors.danger,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: reason,
+                      maxLines: 3,
+                      maxLength: 1000,
+                      decoration: const InputDecoration(
+                        labelText: 'Reason',
+                        border: OutlineInputBorder(),
+                      ),
+                      validator: (value) =>
+                          value == null || value.trim().isEmpty
+                          ? 'Please enter a reason.'
+                          : null,
+                    ),
                   ],
-                  onChanged: (value) =>
-                      setDialogState(() => breakMinutes = value ?? 0),
                 ),
-              ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('CANCEL'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (formKey.currentState!.validate())
-                  Navigator.pop(dialogContext, true);
-              },
-              child: const Text('SUBMIT'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('CANCEL'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final spanError = validateSpan();
+                  setDialogState(() => timeError = spanError);
+                  if (formKey.currentState!.validate() && spanError == null) {
+                    Navigator.pop(dialogContext, true);
+                  }
+                },
+                child: const Text('SUBMIT'),
+              ),
+            ],
+          );
+        },
       ),
     );
     if (accepted != true || !mounted) {
       reason.dispose();
-      duration.dispose();
       return;
     }
     setState(() => _submitting = true);
     final result = await AppScope.read(context).repository.requestOvertime(
       date: eligibility.date,
-      requestedMinutes: autoCheckedOut ? int.parse(duration.text.trim()) : null,
+      startTime: AttendanceTiming.hhmm(_minutes(start)),
+      endTime: AttendanceTiming.hhmm(_minutes(end!)),
       reason: reason.text,
-      breakMinutes: breakMinutes,
     );
     reason.dispose();
-    duration.dispose();
     if (!mounted) return;
     setState(() => _submitting = false);
     if (result case Failure<OvertimeEntry>(:final message)) {
@@ -256,6 +305,8 @@ class _OvertimeHistoryScreenState extends State<OvertimeHistoryScreen> {
     );
   }
 
+  static int _minutes(TimeOfDay time) => time.hour * 60 + time.minute;
+
   Widget _eligibilityCard() {
     final eligibility = _eligibility;
     if (eligibility == null) {
@@ -269,13 +320,18 @@ class _OvertimeHistoryScreenState extends State<OvertimeHistoryScreen> {
     }
     final request = eligibility.existingRequest;
     final allowApply = eligibility.canApply && request == null;
-    final details = !eligibility.hasOngoingWork
-        ? 'No ongoing work assignment was found for this shift.'
+    final beforeWorkdayEnd = eligibility.eligibleAt != null &&
+        DateTime.now().isBefore(eligibility.eligibleAt!);
+    final details = eligibility.checkInTime == null
+        ? 'You have not checked in today, so overtime cannot be requested.'
+        : beforeWorkdayEnd
+        ? 'Regular hours end at 5:30 PM. Overtime requests open after that.'
+        : !eligibility.hasOngoingWork
+        ? 'Overtime can be requested only while you have work in progress, '
+              'or for work you completed after 5:30 PM.'
         : eligibility.canApply
-        ? 'You have ongoing work and can apply for overtime.'
-        : eligibility.eligibleAt != null &&
-              DateTime.now().isBefore(eligibility.eligibleAt!)
-        ? 'Overtime application opens at ${TimeOfDay.fromDateTime(eligibility.eligibleAt!.toLocal()).format(context)}.'
+        ? 'You worked past 5:30 PM. Submit your overtime start and end time '
+              'for approval.'
         : 'You are not currently eligible to apply.';
     return AppCard(
       child: Column(
@@ -347,9 +403,9 @@ class _OvertimeReminderNotice extends StatelessWidget {
         const SizedBox(width: 10),
         const Expanded(
           child: Text(
-            'Your 8 hours 30 minutes shift, including the 1-hour break, ends in 10 minutes. '
-            'Finish active work before then. If work will continue past shift end, '
-            'submit an overtime request here when the server confirms you are eligible.',
+            'Regular hours end in 10 minutes (5:30 PM) and you will be '
+            'checked out automatically. If your work continues, submit an '
+            'overtime request here with your start and end time.',
             style: TextStyle(
               color: AppColors.ink,
               fontSize: 13,
@@ -368,36 +424,38 @@ class _AutoCheckoutNotice extends StatelessWidget {
   final AttendanceRecord? attendance;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: AppCard(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(Icons.schedule_rounded, color: AppColors.warning),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Automatically checked out',
-                  style: TextStyle(fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  attendance?.checkOut != null
-                      ? 'Your attendance was checked out after eight hours at ${TimeOfDay.fromDateTime(attendance!.checkOut!.toLocal()).format(context)}. ${attendance?.workingMinutes ?? 480} working minutes were recorded.'
-                      : 'Your attendance was automatically checked out after eight hours. Open overtime below to request approval for work that remains.',
-                  style: const TextStyle(color: AppColors.muted),
-                ),
-              ],
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: AppCard(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(Icons.schedule_rounded, color: AppColors.warning),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Automatically checked out',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    attendance?.checkOut != null
+                        ? 'You were checked out at ${TimeOfDay.fromDateTime(attendance!.checkOut!.toLocal()).format(context)}, the end of regular hours. ${attendance?.workingMinutes ?? 0} regular minutes were recorded. If you kept working, request overtime below.'
+                        : 'You are checked out automatically at 5:30 PM. Request overtime below for work after that.',
+                    style: const TextStyle(color: AppColors.muted),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _OvertimeRow extends StatelessWidget {
@@ -468,6 +526,32 @@ class _StatusPill extends StatelessWidget {
         fontWeight: FontWeight.w800,
         color: AppColors.ink,
       ),
+    ),
+  );
+}
+
+class _TimeField extends StatelessWidget {
+  const _TimeField({
+    required this.label,
+    required this.value,
+    required this.onTap,
+  });
+
+  final String label;
+  final String value;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(8),
+    child: InputDecorator(
+      decoration: InputDecoration(
+        labelText: label,
+        border: const OutlineInputBorder(),
+        suffixIcon: const Icon(Icons.schedule_rounded),
+      ),
+      child: Text(value),
     ),
   );
 }

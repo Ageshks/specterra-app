@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/brand_config.dart';
 import '../../core/nested_navigator.dart';
@@ -488,18 +488,45 @@ class CustomerSessionHost extends StatefulWidget {
   State<CustomerSessionHost> createState() => _CustomerSessionHostState();
 }
 
-class _CustomerSessionHostState extends State<CustomerSessionHost> {
+class _CustomerSessionHostState extends State<CustomerSessionHost>
+    with WidgetsBindingObserver {
+  bool _resumingSession = false;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.controller.addListener(_onCustomerAuthChanged);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.controller.removeListener(_onCustomerAuthChanged);
     if (!widget.keepAlive) widget.controller.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        !widget.guestMode &&
+        !_resumingSession &&
+        widget.controller.isAuthenticated) {
+      _resumeCustomerSession();
+    }
+  }
+
+  Future<void> _resumeCustomerSession() async {
+    _resumingSession = true;
+    try {
+      final restored = await widget.controller.resumeSession();
+      if (!restored && widget.controller.isAuthenticated) {
+        widget.controller.signOut();
+      }
+    } finally {
+      _resumingSession = false;
+    }
   }
 
   void _onCustomerAuthChanged() {

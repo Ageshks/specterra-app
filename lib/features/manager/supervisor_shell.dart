@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
@@ -9,7 +9,10 @@ import '../../data/staff_repository.dart';
 import '../../state/app_controller.dart';
 import '../../widgets/common_widgets.dart';
 import '../../widgets/staff_widgets.dart';
+import '../auth/unified_login_screen.dart';
 import '../unified_home_screen.dart';
+import '../dashboard/office_tasks_screen.dart';
+import '../dashboard/attendance_card.dart';
 import 'manager_transfers_screen.dart';
 import '../notifications/staff_notifications_screen.dart';
 import '../billing/billing_screens.dart';
@@ -22,8 +25,50 @@ class SupervisorShell extends StatefulWidget {
   State<SupervisorShell> createState() => _SupervisorShellState();
 }
 
-class _SupervisorShellState extends State<SupervisorShell> {
+class _SupervisorShellState extends State<SupervisorShell>
+    with WidgetsBindingObserver {
   int _index = 0;
+  bool _resumingSession = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !_resumingSession) {
+      _resumeStaffSession();
+    }
+  }
+
+  Future<void> _resumeStaffSession() async {
+    final controller = AppScope.read(context);
+    if (!controller.data.isSignedIn) return;
+    _resumingSession = true;
+    try {
+      final restored = await controller.resumeSession();
+      if (!restored && mounted) {
+        await controller.signOut();
+        if (mounted) {
+          Navigator.of(context).pushAndRemoveUntil(
+            MaterialPageRoute<void>(builder: (_) => const UnifiedLoginScreen()),
+            (route) => false,
+          );
+        }
+      }
+    } finally {
+      _resumingSession = false;
+    }
+  }
+
   static const _tabs = <(String, IconData)>[
     ('Dashboard', Icons.dashboard_outlined),
     ('Works', Icons.work_outline_rounded),
@@ -34,7 +79,8 @@ class _SupervisorShellState extends State<SupervisorShell> {
 
   @override
   Widget build(BuildContext context) {
-    final data = AppScope.of(context).data;
+    final controller = AppScope.of(context);
+    final data = controller.data;
     final scheduleJobs = List<WorkJob>.from(data.jobs)
       ..sort((a, b) => a.scheduledAt.compareTo(b.scheduledAt));
     final pages = <Widget>[
@@ -50,6 +96,7 @@ class _SupervisorShellState extends State<SupervisorShell> {
         pendingTransfers: data.pendingTransfers.length,
         availableEmployees: data.availableStaff.length,
         todayJobs: data.todayJobs,
+        attendance: controller.todayRecord(),
         onOpen: (index) => setState(() => _index = index),
       ),
       _ManagerJobsPage(
@@ -122,6 +169,7 @@ class _ManagerDashboard extends StatelessWidget {
     required this.pendingTransfers,
     required this.availableEmployees,
     required this.todayJobs,
+    required this.attendance,
     required this.onOpen,
   });
   final String managerName;
@@ -131,6 +179,7 @@ class _ManagerDashboard extends StatelessWidget {
   final int pendingTransfers;
   final int availableEmployees;
   final List<WorkJob> todayJobs;
+  final AttendanceRecord attendance;
   final ValueChanged<int> onOpen;
 
   @override
@@ -138,6 +187,13 @@ class _ManagerDashboard extends StatelessWidget {
     appBar: AppBar(
       title: const Text('Supervisor Dashboard'),
       actions: [
+        IconButton(
+          tooltip: 'Office work',
+          onPressed: () => Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(builder: (_) => const OfficeTasksScreen()),
+          ),
+          icon: const Icon(Icons.assignment_outlined),
+        ),
         IconButton(
           tooltip: 'Notifications',
           onPressed: () => Navigator.of(context).push<void>(
@@ -170,6 +226,8 @@ class _ManagerDashboard extends StatelessWidget {
               context,
             ).textTheme.bodyMedium?.copyWith(color: AppColors.muted),
           ),
+          const SizedBox(height: 16),
+          AttendanceCard(record: attendance, now: DateTime.now()),
           const SizedBox(height: 16),
           Wrap(
             spacing: 10,
@@ -966,6 +1024,7 @@ class _CreateEmployeeDialogState extends State<_CreateEmployeeDialog> {
   String _format = 'SGPLEMP';
   String? _error;
   bool _saving = false;
+  bool _obscurePassword = true;
 
   @override
   void dispose() {
@@ -1063,9 +1122,21 @@ class _CreateEmployeeDialogState extends State<_CreateEmployeeDialog> {
               ),
               TextFormField(
                 controller: _password,
-                obscureText: true,
-                decoration: const InputDecoration(
+                obscureText: _obscurePassword,
+                decoration: InputDecoration(
                   labelText: 'Temporary password (min. 8 characters)',
+                  suffixIcon: IconButton(
+                    tooltip: _obscurePassword
+                        ? 'Show password'
+                        : 'Hide password',
+                    onPressed: () =>
+                        setState(() => _obscurePassword = !_obscurePassword),
+                    icon: Icon(
+                      _obscurePassword
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
+                  ),
                 ),
                 validator: (value) => value == null || value.length < 8
                     ? 'Use at least 8 characters'
@@ -1143,6 +1214,7 @@ class _ManagerProfile extends StatelessWidget {
     );
     if (confirmed != true || !context.mounted) return;
     await AppScope.read(context).signOut();
+    if (!context.mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute<void>(builder: (_) => const UnifiedHomeScreen()),
       (route) => false,

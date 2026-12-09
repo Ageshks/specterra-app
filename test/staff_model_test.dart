@@ -14,6 +14,35 @@ void main() {
     });
   });
 
+  group('Attendance parsing', () {
+    test('recognizes the 5:30 PM automatic checkout', () {
+      final attendance = AttendanceRecord.fromJson({
+        'id': 'attendance-1',
+        'date': '2026-11-12',
+        'status': 'CHECKED_OUT',
+        'checkInTime': '2026-11-12T03:30:00.000Z', // 09:00 IST
+        'checkOutTime': '2026-11-12T12:00:00.000Z', // 17:30 IST
+        'workingMinutes': 510,
+      });
+
+      expect(attendance.workingMinutes, 510);
+      expect(attendance.isAutoCheckedOut, isTrue);
+    });
+
+    test('a manual checkout before 5:30 PM is not automatic', () {
+      final attendance = AttendanceRecord.fromJson({
+        'id': 'attendance-1',
+        'date': '2026-11-12',
+        'status': 'CHECKED_OUT',
+        'checkInTime': '2026-11-12T03:30:00.000Z',
+        'checkOutTime': '2026-11-12T11:12:41.000Z', // 16:42 IST
+        'workingMinutes': 462,
+      });
+
+      expect(attendance.isAutoCheckedOut, isFalse);
+    });
+  });
+
   group('Work assignment parsing', () {
     test('keeps assignment and work order IDs distinct', () {
       final job = WorkJob.fromJson({

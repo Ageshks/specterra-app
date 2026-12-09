@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
@@ -131,6 +131,7 @@ class DashboardQuickActions extends StatelessWidget {
     required this.onBilling,
     required this.onCalendar,
     required this.onNotifications,
+    required this.onOfficeTasks,
   });
 
   final VoidCallback onAttendance;
@@ -141,6 +142,7 @@ class DashboardQuickActions extends StatelessWidget {
   final VoidCallback onBilling;
   final VoidCallback onCalendar;
   final VoidCallback onNotifications;
+  final VoidCallback onOfficeTasks;
 
   @override
   Widget build(BuildContext context) {
@@ -221,6 +223,15 @@ class DashboardQuickActions extends StatelessWidget {
                 label: 'Notifications',
                 tint: AppColors.warning,
                 onTap: onNotifications,
+              ),
+            ),
+            SizedBox(
+              width: width,
+              child: _ActionTile(
+                icon: Icons.assignment_outlined,
+                label: 'Office Work',
+                tint: AppColors.info,
+                onTap: onOfficeTasks,
               ),
             ),
           ],

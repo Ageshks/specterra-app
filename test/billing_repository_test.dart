@@ -127,7 +127,57 @@ void main() {
     },
   );
 
-  test('transfer request sends backend work order and employee IDs', () async {
+  test(
+    'loads available reassignment targets for the requested work order',
+    () async {
+      final requests = <http.Request>[];
+      final repository = StaffRepository(
+        api: ApiClient(
+          httpClient: MockClient((request) async {
+            requests.add(request);
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': [
+                  {
+                    'id': 'tech-available',
+                    'employeeNo': 'TECH-1',
+                    'fullName': 'Asha Rao',
+                    'designation': 'Field Technician',
+                    'isActive': true,
+                    'isEligible': true,
+                    'isAvailable': true,
+                  },
+                  {
+                    'id': 'tech-busy',
+                    'employeeNo': 'TECH-2',
+                    'fullName': 'Ben Shah',
+                    'designation': 'Field Technician',
+                    'isActive': true,
+                    'isEligible': true,
+                    'isAvailable': false,
+                  },
+                ],
+              }),
+              200,
+            );
+          }),
+          baseUrl: 'https://example.test/api/v1',
+        ),
+      );
+
+      final targets = await repository.fetchReassignmentTargets('work-1');
+
+      expect(
+        requests.single.url.path,
+        '/api/v1/work-transfers/reassignment-targets',
+      );
+      expect(requests.single.url.queryParameters, {'workOrderId': 'work-1'});
+      expect(targets.map((staff) => staff.id), ['tech-available']);
+    },
+  );
+
+  test('transfer request sends work to the manager for reassignment', () async {
     http.Request? transferRequest;
     final repository = StaffRepository(
       api: ApiClient(
@@ -164,7 +214,7 @@ void main() {
                 'data': {
                   'id': 'transfer-1',
                   'workOrderId': 'order-1',
-                  'requestedEmployeeId': 'technician-2',
+                  'toEmployeeId': null,
                   'reason': 'Emergency',
                 },
               }),
@@ -181,7 +231,6 @@ void main() {
     await repository.fetchTransfers();
     final result = await repository.requestTransfer(
       workId: 'assignment-1',
-      requestedStaffId: 'technician-2',
       reason: 'Emergency',
     );
 
@@ -189,7 +238,7 @@ void main() {
     final body = jsonDecode(transferRequest!.body) as Map<String, dynamic>;
     expect(body['workOrderId'], 'order-1');
     expect(body['workOrderId'], isNot('assignment-1'));
-    expect(body['requestedEmployeeId'], 'technician-2');
+    expect(body.containsKey('requestedEmployeeId'), isFalse);
     expect(body.containsKey('requestedAt'), isFalse);
   });
 

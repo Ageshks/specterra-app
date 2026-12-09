@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -161,6 +161,47 @@ void main() {
       expect(controller.data.employee?.employeeId, 'SPT-1042');
     });
 
+    test(
+      'refreshes an expired access token when restoring a session',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          ..._prefs(isStaff: true),
+          'specterra.session.refreshToken': 'expired-refresh-token',
+        });
+        var firstProfileRequest = true;
+        final api = ApiClient(
+          httpClient: _FakeHttp((url) async {
+            if (url.path.endsWith('/auth/refresh')) {
+              return http.Response(
+                _envelope({
+                  'tokens': {
+                    'accessToken': 'renewed-token',
+                    'refreshToken': 'rotated-refresh-token',
+                  },
+                }),
+                200,
+              );
+            }
+            if (url.path.endsWith('/auth/me') && firstProfileRequest) {
+              firstProfileRequest = false;
+              return http.Response('{}', 401);
+            }
+            return _staffApi(url);
+          }),
+        );
+        final controller = AppController(repository: StaffRepository(api: api));
+        addTearDown(controller.dispose);
+
+        expect(await controller.restoreSession(), isTrue);
+        expect(api.token, 'renewed-token');
+        expect(
+          (await SessionStore.instance.restore())?.refreshToken,
+          'rotated-refresh-token',
+        );
+        expect(controller.data.isSignedIn, isTrue);
+      },
+    );
+
     test('expired staff token is dropped, not restored', () async {
       SharedPreferences.setMockInitialValues(_prefs(isStaff: true));
       final api = ApiClient(
@@ -238,6 +279,54 @@ void main() {
       expect(controller.customer?.email, 'ana@specterra.test');
       expect(api.token, _token);
     });
+
+    test(
+      'retry refreshes expired credentials and reloads the profile',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          ..._prefs(isStaff: false),
+          'specterra.session.refreshToken': 'customer-refresh-token',
+        });
+        var expireNextProfileCheck = false;
+        final api = ApiClient(
+          httpClient: _FakeHttp((url) async {
+            if (url.path.endsWith('/auth/refresh')) {
+              return http.Response(
+                _envelope({
+                  'tokens': {
+                    'accessToken': 'customer-renewed-token',
+                    'refreshToken': 'customer-rotated-token',
+                  },
+                }),
+                200,
+              );
+            }
+            if (url.path.endsWith('/auth/me') && expireNextProfileCheck) {
+              expireNextProfileCheck = false;
+              return http.Response('{}', 401);
+            }
+            return _customerApi(url);
+          }),
+        );
+        final controller = customer_state.AppController(
+          repository: SpecterraRepository(api: api, latency: Duration.zero),
+          authService: AuthService(api: api, latency: Duration.zero),
+        );
+        addTearDown(controller.dispose);
+        expect(await controller.restoreSession(), isTrue);
+
+        expireNextProfileCheck = true;
+        await controller.reload();
+
+        expect(api.token, 'customer-renewed-token');
+        expect(controller.isAuthenticated, isTrue);
+        expect(controller.customer?.name, 'Ana Reyes');
+        expect(
+          (await SessionStore.instance.restore())?.refreshToken,
+          'customer-rotated-token',
+        );
+      },
+    );
 
     test('expired customer token is dropped, not restored', () async {
       SharedPreferences.setMockInitialValues(_prefs(isStaff: false));

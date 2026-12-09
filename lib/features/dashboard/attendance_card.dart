@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
+import '../../core/attendance_policy.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
@@ -254,6 +255,14 @@ class _ActionBar extends StatelessWidget {
     }
 
     final isCheckedIn = record.isCheckedIn;
+    final checkInClosed = !isCheckedIn && !AttendanceTiming.isCheckInOpen(now);
+    final nextOpening = AttendanceTiming.nextCheckInOpening(now);
+    final checkInLabel = !checkInClosed
+        ? 'CHECK IN'
+        : nextOpening != null
+        ? 'CHECK-IN OPENS $nextOpening'
+        : 'CHECK-IN CLOSED';
+    final accent = checkInClosed ? AppColors.muted : AppColors.primary;
     return Container(
       decoration: const BoxDecoration(
         border: Border(top: BorderSide(color: AppColors.border)),
@@ -277,16 +286,20 @@ class _ActionBar extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
-              isCheckedIn ? Icons.logout_rounded : Icons.login_rounded,
+              isCheckedIn
+                  ? Icons.logout_rounded
+                  : checkInClosed
+                  ? Icons.lock_clock_outlined
+                  : Icons.login_rounded,
               size: 18,
-              color: AppColors.primary,
+              color: accent,
             ),
             const SizedBox(width: 7),
             // Spec wording is uppercase for these two buttons.
             Text(
-              isCheckedIn ? 'CHECK OUT' : 'CHECK IN',
-              style: const TextStyle(
-                color: AppColors.primary,
+              isCheckedIn ? 'CHECK OUT' : checkInLabel,
+              style: TextStyle(
+                color: accent,
                 fontSize: 13.5,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.6,

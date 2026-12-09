@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
@@ -478,6 +478,12 @@ class _ProductsStep extends StatelessWidget {
                   if (quantity == 0)
                     OutlinedButton(
                       onPressed: () => onQuantityChanged(product, 1),
+                      // The app theme uses Size.fromHeight (infinite min
+                      // width), which would starve the Expanded text column.
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(88, 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                      ),
                       child: const Text('Add'),
                     )
                   else

@@ -1,9 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../state/app_controller.dart';
 import '../../widgets/feedback_views.dart';
 import '../../widgets/loading_views.dart';
+import '../auth/unified_login_screen.dart';
 import '../attendance/attendance_screen.dart';
 import '../dashboard/dashboard_screen.dart';
 import '../history/history_screen.dart';
@@ -23,8 +24,48 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
+class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   late int _index = widget.initialIndex;
+  bool _resumingSession = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !_resumingSession) {
+      _resumeStaffSession();
+    }
+  }
+
+  Future<void> _resumeStaffSession() async {
+    final controller = AppScope.read(context);
+    if (!controller.data.isSignedIn) return;
+    _resumingSession = true;
+    try {
+      final restored = await controller.resumeSession();
+      if (!restored && mounted) {
+        await controller.signOut();
+        if (mounted) {
+          Navigator.of(context).pushAndRemoveUntil(
+            MaterialPageRoute<void>(builder: (_) => const UnifiedLoginScreen()),
+            (route) => false,
+          );
+        }
+      }
+    } finally {
+      _resumingSession = false;
+    }
+  }
 
   static const List<_Tab> _tabs = <_Tab>[
     _Tab('Dashboard', Icons.dashboard_outlined, Icons.dashboard_rounded),

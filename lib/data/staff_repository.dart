@@ -55,7 +55,8 @@ class Failure<T> extends Result<T> {
 /// * `POST /overtime` + `GET /overtime` + `:id/decision` + `:id/payment`
 /// * `POST /leave` + `GET /leave` + `:id/decision`
 /// * `GET /notifications` + `PATCH /notifications/:id/read`
-/// * `GET /employees/transfer-targets` (eligible transfer recipients)
+/// * `GET /employees/transfer-targets` (employee transfer recipients)
+/// * `GET /work-transfers/reassignment-targets` (manager replacement staff)
 class StaffRepository {
   StaffRepository({ApiClient? api}) : _api = api ?? ApiClient();
 
@@ -282,6 +283,23 @@ class StaffRepository {
         : _staff.where((s) => s.id != me.id).toList();
   }
 
+  /// Lists available employees for a specific manager-approved reassignment.
+  Future<List<StaffMember>> fetchReassignmentTargets(String workOrderId) async {
+    final raw = await _api.get(
+      '/work-transfers/reassignment-targets',
+      query: {'workOrderId': workOrderId},
+    );
+    return _asList(raw)
+        .map(
+          (json) => StaffMember.fromJson({
+            ...json,
+            'availability': json['isAvailable'] == true ? 'AVAILABLE' : 'BUSY',
+          }),
+        )
+        .where((member) => member.isTransferEligible && member.isSelectable)
+        .toList();
+  }
+
   /// Employees receive assignment records (whose IDs are used by accept/start)
   /// from `GET /work-assignments`; managers receive team work orders from
   /// `GET /work-orders`.
@@ -402,8 +420,9 @@ class StaffRepository {
   Future<OvertimeEligibility> fetchOvertimeEligibility() async {
     final raw = await _api.get(ApiEndpoints.overtimeEligibilityToday);
     final json = _asMap(raw);
-    if (json == null)
+    if (json == null) {
       throw const FormatException('Invalid overtime eligibility response.');
+    }
     return OvertimeEligibility.fromJson(json);
   }
 
@@ -414,11 +433,7 @@ class StaffRepository {
   }) async {
     final raw = await _api.get(
       ApiEndpoints.overtime,
-      query: {
-        if (status != null) 'status': status,
-        'page': '$page',
-        'limit': '$limit',
-      },
+      query: {'status': ?status, 'page': '$page', 'limit': '$limit'},
     );
     return _asList(raw).map(OvertimeEntry.fromJson).toList();
   }
@@ -428,6 +443,8 @@ class StaffRepository {
   Future<Result<OvertimeEntry>> requestOvertime({
     required DateTime date,
     int? requestedMinutes,
+    String? startTime,
+    String? endTime,
     required String reason,
     int breakMinutes = 0,
   }) async {
@@ -440,7 +457,9 @@ class StaffRepository {
         ApiEndpoints.overtime,
         body: {
           'date': day,
-          if (requestedMinutes != null) 'requestedMinutes': requestedMinutes,
+          'requestedMinutes': ?requestedMinutes,
+          'startTime': ?startTime,
+          'endTime': ?endTime,
           'breakMinutes': breakMinutes,
           'reason': reason.trim(),
         },
@@ -771,6 +790,29 @@ class StaffRepository {
     _notifications = notifications;
     _unreadCount = notifications.where((n) => !n.isRead).length;
     return List<StaffNotification>.from(_notifications);
+  }
+
+  Future<List<OfficeTask>> fetchOfficeTasks() async {
+    final raw = await _api.get('/office-tasks');
+    return _asList(raw).map(OfficeTask.fromJson).toList();
+  }
+
+  Future<Result<OfficeTask>> advanceOfficeTask(OfficeTask task) async {
+    final status = task.nextStatus;
+    if (status == null) {
+      return const Failure('This office task is already complete.');
+    }
+    try {
+      final raw = await _api.patch(
+        '/office-tasks/${Uri.encodeComponent(task.id)}/status',
+        body: {'status': status},
+      );
+      final json = _asMap(raw);
+      if (json == null) return const Failure('Could not update office task.');
+      return Success(OfficeTask.fromJson(json));
+    } on ApiException catch (error) {
+      return Failure(error.message);
+    }
   }
 
   /// Marks one notification read using the backend's PATCH endpoint.
@@ -1216,14 +1258,11 @@ class StaffRepository {
 
   // --- Transfers --------------------------------------------------------
 
-  /// Raises a transfer request via `POST /work-transfers` (spec §3–§5).
-  ///
-  /// All three preconditions from the spec are enforced here as well as in
-  /// the UI: a staff member must be selected, that member must be available,
-  /// and a non-empty reason must be supplied.
+  /// Asks the manager to reassign an unavailable job. The manager selects the
+  /// replacement employee when approving the request.
   Future<Result<TransferRequest>> requestTransfer({
     required String workId,
-    required String requestedStaffId,
+    String? requestedStaffId,
     required String reason,
   }) async {
     if (reason.trim().isEmpty) {
@@ -1235,7 +1274,9 @@ class StaffRepository {
         '/work-transfers',
         body: {
           'workOrderId': workOrderId,
-          'requestedEmployeeId': requestedStaffId,
+          ...?(requestedStaffId == null
+              ? null
+              : {'requestedEmployeeId': requestedStaffId}),
           'reason': reason.trim(),
         },
       );
@@ -1252,14 +1293,17 @@ class StaffRepository {
   }
 
   /// Manager approves a transfer via `PATCH /work-transfers/:id/decision`.
-  Future<Result<TransferRequest>> approveTransfer(String transferId) async {
+  Future<Result<TransferRequest>> approveTransfer(
+    String transferId, {
+    required String targetEmployeeId,
+  }) async {
     if (!isManager) {
       return const Failure('Only a supervisor can approve transfer requests.');
     }
     try {
       final raw = await _api.patch(
         '/work-transfers/$transferId/decision',
-        body: {'decision': 'approve'},
+        body: {'decision': 'APPROVED', 'toEmployeeId': targetEmployeeId},
       );
       final json = _asMap(raw);
       if (json == null) {
@@ -1285,7 +1329,7 @@ class StaffRepository {
     try {
       final raw = await _api.patch(
         '/work-transfers/$transferId/decision',
-        body: {'decision': 'reject'},
+        body: {'decision': 'REJECTED'},
       );
       final json = _asMap(raw);
       if (json == null) {

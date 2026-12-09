@@ -1,4 +1,7 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:http/http.dart' as http;
 
 import '../core/network/api_client.dart';
 import '../core/session_store.dart';
@@ -127,6 +130,7 @@ class AppController extends ChangeNotifier {
   StaffRepository get repository => _repo;
   Future<void> Function()? onStaffAuthenticated;
   Future<void> Function()? beforeStaffSignOut;
+  Future<void> Function(AttendanceRecord record)? onAttendanceChanged;
   AppData _data = const AppData();
 
   AppData get data => _data;
@@ -194,6 +198,7 @@ class AppController extends ChangeNotifier {
         clearError: true,
       ),
     );
+    await onAttendanceChanged?.call(_repo.todayRecord());
   }
 
   /// Refreshes the mutable slices without flashing the loading state.
@@ -243,6 +248,7 @@ class AppController extends ChangeNotifier {
         clearError: true,
       ),
     );
+    await onAttendanceChanged?.call(_repo.todayRecord());
   }
 
   Future<void> retry() => loadSession();
@@ -290,9 +296,33 @@ class AppController extends ChangeNotifier {
         return false;
       }
       // Offline or server hiccup — keep the session and load what we can.
+    } on TimeoutException catch (error) {
+      debugPrint('Staff session check timed out: $error');
+    } on http.ClientException catch (error) {
+      debugPrint('Staff session check failed: $error');
     }
     await loadSession();
     await onStaffAuthenticated?.call();
+    return true;
+  }
+
+  /// Revalidates the in-memory staff session and refreshes dashboard data
+  /// when the app returns to the foreground.
+  Future<bool> resumeSession() async {
+    if (!_data.isSignedIn || !_repo.api.hasToken) return false;
+    try {
+      await _repo.api.get('/auth/me');
+    } on ApiException catch (error) {
+      if (error.statusCode == 401 || error.statusCode == 403) {
+        await signOut();
+        return false;
+      }
+    } on TimeoutException catch (error) {
+      debugPrint('Staff session check timed out: $error');
+    } on http.ClientException catch (error) {
+      debugPrint('Staff session check failed: $error');
+    }
+    await refresh();
     return true;
   }
 
@@ -437,7 +467,7 @@ class AppController extends ChangeNotifier {
   /// message the screen surfaces directly.
   Future<Result<TransferRequest>> requestTransfer({
     required String workId,
-    required String requestedStaffId,
+    String? requestedStaffId,
     required String reason,
   }) {
     return _run(
@@ -449,8 +479,22 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  Future<Result<TransferRequest>> approveTransfer(String transferId) =>
-      _run(() => _repo.approveTransfer(transferId));
+  Future<Result<List<StaffMember>>> fetchReassignmentTargets(
+    String workOrderId,
+  ) async {
+    try {
+      return Success(await _repo.fetchReassignmentTargets(workOrderId));
+    } on ApiException catch (error) {
+      return Failure(error.message);
+    }
+  }
+
+  Future<Result<TransferRequest>> approveTransfer(
+    String transferId, {
+    required String targetEmployeeId,
+  }) => _run(
+    () => _repo.approveTransfer(transferId, targetEmployeeId: targetEmployeeId),
+  );
 
   Future<Result<TransferRequest>> keepAssignment(String transferId) =>
       _run(() => _repo.rejectTransfer(transferId));
@@ -550,6 +594,7 @@ class AppController extends ChangeNotifier {
         ..add(record)
         ..sort((a, b) => b.date.compareTo(a.date));
       _emit(_data.copyWith(attendance: attendance, busy: false));
+      await onAttendanceChanged?.call(record);
       return result;
     } catch (_) {
       _emit(_data.copyWith(busy: false));

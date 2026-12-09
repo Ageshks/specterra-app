@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
@@ -10,8 +10,8 @@ class OvertimeRequestScreen extends StatefulWidget {
   const OvertimeRequestScreen({
     required this.eligibility,
     required this.onSubmit,
-    Key? key,
-  }) : super(key: key);
+    super.key,
+  });
 
   final OvertimeEligibility eligibility;
   final Function({
@@ -57,7 +57,7 @@ class _OvertimeRequestScreenState extends State<OvertimeRequestScreen> {
               ),
               const SizedBox(height: 8),
               DropdownButtonFormField<DateTime>(
-                value: _selectedDate,
+                initialValue: _selectedDate,
                 onChanged: (DateTime? newValue) {
                   setState(() => _selectedDate = newValue!);
                 },

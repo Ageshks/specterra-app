@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
+import '../../core/attendance_policy.dart';
 import '../../core/network/api_client.dart';
 import 'enums.dart';
 
@@ -21,8 +22,8 @@ abstract final class AttendancePolicy {
   /// Grace period after [shiftStartHour]:start before a day counts as late.
   static const int lateGraceMinutes = 15;
 
-  /// Regular working day length. Overtime accrues beyond this (spec §18).
-  static const double expectedHours = 8;
+  /// Regular working day length (09:00–17:30). Overtime accrues beyond this.
+  static const double expectedHours = 8.5;
 
   /// A day shorter than this is reported as `Half Day`.
   static const double halfDayThresholdHours = 4;
@@ -1165,6 +1166,13 @@ class TransferRequest {
 
   /// Builds a [TransferRequest] from `GET /work-transfers` rows.
   factory TransferRequest.fromJson(Map<String, dynamic> json) {
+    Map<String, dynamic> nestedMap(String key) {
+      final value = json[key];
+      return value is Map
+          ? Map<String, dynamic>.from(value)
+          : const <String, dynamic>{};
+    }
+
     String pick(List<String> keys, [String fallback = '']) {
       for (final key in keys) {
         final value = json[key];
@@ -1173,6 +1181,18 @@ class TransferRequest {
         }
       }
       return fallback;
+    }
+
+    String personName(Map<String, dynamic> person) {
+      final user = person['user'] is Map
+          ? Map<String, dynamic>.from(person['user'] as Map)
+          : person;
+      final firstName = user['firstName']?.toString() ?? '';
+      final lastName = user['lastName']?.toString() ?? '';
+      return [
+        firstName,
+        lastName,
+      ].where((part) => part.trim().isNotEmpty).join(' ');
     }
 
     DateTime pickDate(List<String> keys) {
@@ -1186,6 +1206,9 @@ class TransferRequest {
       return DateTime.now();
     }
 
+    final fromEmployee = nestedMap('fromEmployee');
+    final toEmployee = nestedMap('toEmployee');
+    final workOrder = nestedMap('workOrder');
     final raw = pick([
       'status',
     ]).toUpperCase().replaceAll(RegExp(r'[\s_-]'), '');
@@ -1205,7 +1228,7 @@ class TransferRequest {
         'workId',
         'work_id',
         'assignmentId',
-      ]),
+      ], workOrder['id']?.toString() ?? ''),
       customerName: pick(['customerName', 'customer_name']),
       serviceType: pick(['serviceType', 'service_type', 'serviceName']),
       scheduledAt: pickDate(['scheduledAt', 'scheduled_at', 'createdAt']),
@@ -1214,19 +1237,22 @@ class TransferRequest {
         'originalEmployeeId',
         'requesterId',
         'employeeId',
-      ]),
-      originalEmployeeName: pick(['originalEmployeeName', 'requesterName']),
+      ], fromEmployee['id']?.toString() ?? ''),
+      originalEmployeeName: pick([
+        'originalEmployeeName',
+        'requesterName',
+      ], personName(fromEmployee)),
       requestedStaffId: pick([
         'requestedStaffId',
         'requestedEmployeeId',
         'targetEmployeeId',
         'toEmployeeId',
-      ]),
+      ], toEmployee['id']?.toString() ?? ''),
       requestedStaffName: pick([
         'requestedStaffName',
         'targetEmployeeName',
         'toEmployeeName',
-      ]),
+      ], personName(toEmployee)),
       reason: pick(['reason', 'note', 'remarks', 'message']),
       requestedAt: pickDate(['requestedAt', 'requested_at', 'createdAt']),
       status: status,
@@ -1373,6 +1399,9 @@ class AttendanceRecord {
     } else {
       status = AttendanceStatus.notCheckedIn;
     }
+    final workingMinutes = int.tryParse(
+      pick(['workingMinutes', 'workedMinutes']),
+    );
     DateTime date =
         pickTime(['date', 'day', 'attendanceDate', 'createdAt']) ??
         checkIn ??
@@ -1391,13 +1420,15 @@ class AttendanceRecord {
       checkIn: checkIn,
       checkOut: checkOut,
       note: pick(['note', 'remarks']),
-      workingMinutes: int.tryParse(pick(['workingMinutes', 'workedMinutes'])),
+      workingMinutes: workingMinutes,
       isAutoCheckedOut:
           json['isAutoCheckedOut'] == true ||
           json['autoCheckedOut'] == true ||
           json['autoCheckout'] == true ||
           (checkOut != null &&
-              int.tryParse(pick(['workingMinutes', 'workedMinutes'])) == 480),
+              AttendanceTiming.minutesOfDayIst(checkOut) ==
+                  AttendanceTiming.workdayEndMinutes &&
+              checkOut.toUtc().second == 0),
     );
   }
 }
@@ -1724,6 +1755,53 @@ DateTime _calendarDate(dynamic value) {
   return DateTime(parsed.year, parsed.month, parsed.day);
 }
 
+@immutable
+class OfficeTask {
+  const OfficeTask({
+    required this.id,
+    required this.title,
+    required this.status,
+    required this.createdBy,
+    this.description,
+    this.dueDate,
+    this.completedAt,
+  });
+
+  final String id;
+  final String title;
+  final String status;
+  final String createdBy;
+  final String? description;
+  final DateTime? dueDate;
+  final DateTime? completedAt;
+
+  String? get nextStatus => switch (status) {
+    'STARTED' => 'IN_PROGRESS',
+    'IN_PROGRESS' => 'COMPLETED',
+    _ => null,
+  };
+
+  factory OfficeTask.fromJson(Map<String, dynamic> json) {
+    final creator = json['createdBy'] is Map
+        ? Map<String, dynamic>.from(json['createdBy'] as Map)
+        : const <String, dynamic>{};
+    final creatorName = [
+      creator['firstName']?.toString() ?? '',
+      creator['lastName']?.toString() ?? '',
+    ].where((part) => part.trim().isNotEmpty).join(' ');
+
+    return OfficeTask(
+      id: json['id']?.toString() ?? '',
+      title: json['title']?.toString() ?? '',
+      status: json['status']?.toString() ?? 'STARTED',
+      createdBy: creatorName,
+      description: json['description']?.toString(),
+      dueDate: DateTime.tryParse(json['dueDate']?.toString() ?? ''),
+      completedAt: DateTime.tryParse(json['completedAt']?.toString() ?? ''),
+    );
+  }
+}
+
 String _calendarDateKey(DateTime date) =>
     '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 
@@ -1882,25 +1960,25 @@ class BillingLineItem {
   final double amount;
   final List<BillingAttachment> attachments;
 
-  factory BillingLineItem.fromJson(
-    Map<String, dynamic> json,
-  ) => BillingLineItem(
-    id: json['id']?.toString() ?? '',
-    category: json['category']?.toString() ?? 'OTHER_EXPENSE',
-    description: json['description']?.toString() ?? '',
-    quantity: _billingNumber(json['quantity']),
-    unitPrice: _billingNumber(json['unitPrice']),
-    amount: _billingNumber(json['amount']),
-    attachments: json['attachments'] is List
-        ? (json['attachments'] as List)
-              .whereType<Map>()
-              .map(
-                (item) =>
-                    BillingAttachment.fromJson(Map<String, dynamic>.from(item)),
-              )
-              .toList()
-        : const <BillingAttachment>[],
-  );
+  factory BillingLineItem.fromJson(Map<String, dynamic> json) =>
+      BillingLineItem(
+        id: json['id']?.toString() ?? '',
+        category: json['category']?.toString() ?? 'OTHER_EXPENSE',
+        description: json['description']?.toString() ?? '',
+        quantity: _billingNumber(json['quantity']),
+        unitPrice: _billingNumber(json['unitPrice']),
+        amount: _billingNumber(json['amount']),
+        attachments: json['attachments'] is List
+            ? (json['attachments'] as List)
+                  .whereType<Map>()
+                  .map(
+                    (item) => BillingAttachment.fromJson(
+                      Map<String, dynamic>.from(item),
+                    ),
+                  )
+                  .toList()
+            : const <BillingAttachment>[],
+      );
 }
 
 @immutable

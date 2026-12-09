@@ -1,18 +1,21 @@
 import 'dart:async';
 
 import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/material.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
 import 'core/notifications/push_notification_service.dart';
+import 'features/attendance/attendance_screen.dart';
 import 'features/attendance/overtime_history_screen.dart';
 import 'features/splash/splash_screen.dart';
 import 'state/app_controller.dart';
+import 'core/notifications/notification_router.dart';
+import 'features/notifications/staff_notifications_screen.dart';
 
-final GlobalKey<NavigatorState> staffNavigatorKey =
-    GlobalKey<NavigatorState>();
+final GlobalKey<NavigatorState> staffNavigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -24,11 +27,17 @@ Future<void> main() async {
       '(${error.code}): ${error.message ?? error.toString()}',
     );
   } catch (error) {
-    debugPrint('Firebase initialization failed; push reminders unavailable: $error');
+    debugPrint(
+      'Firebase initialization failed; push reminders unavailable: $error',
+    );
   }
-  ErrorWidget.builder = (details) => _BrandedErrorWidget(
-    message: details.exceptionAsString(),
-  );
+  if (Firebase.apps.isNotEmpty) {
+    FirebaseMessaging.onBackgroundMessage(
+      specterraFirebaseMessagingBackgroundHandler,
+    );
+  }
+  ErrorWidget.builder = (details) =>
+      _BrandedErrorWidget(message: details.exceptionAsString());
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
@@ -54,11 +63,26 @@ class _BrandedErrorWidget extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.error_outline_rounded, color: AppColors.danger, size: 36),
+            const Icon(
+              Icons.error_outline_rounded,
+              color: AppColors.danger,
+              size: 36,
+            ),
             const SizedBox(height: 12),
-            const Text('This screen could not load', style: TextStyle(color: AppColors.ink, fontSize: 17, fontWeight: FontWeight.w700)),
+            const Text(
+              'This screen could not load',
+              style: TextStyle(
+                color: AppColors.ink,
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
             const SizedBox(height: 8),
-            Text(message, textAlign: TextAlign.center, style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppColors.muted, fontSize: 12),
+            ),
           ],
         ),
       ),
@@ -77,34 +101,102 @@ class StaffApp extends StatefulWidget {
 class _StaffAppState extends State<StaffApp> {
   final AppController _controller = AppController();
   final PushNotificationService _pushNotifications = PushNotificationService();
+  late final Future<void> _notificationsReady;
   bool _pendingOvertimeReminder = false;
+  bool _pendingCheckoutReminder = false;
+  Map<String, dynamic>? _pendingNotification;
   bool _overtimeRouteOpen = false;
+  bool _attendanceRouteOpen = false;
 
   @override
   void initState() {
     super.initState();
     _controller
       ..onStaffAuthenticated = _afterStaffAuthenticated
+      ..onAttendanceChanged = _pushNotifications.scheduleShiftReminders
       ..beforeStaffSignOut = () => _pushNotifications.unregisterOnLogout(
         removeToken: _controller.repository.removeDeviceToken,
       );
-    unawaited(
-      _pushNotifications.initialize(
-        onOvertimeReminder: _openOvertimeReminder,
-      ),
+    _notificationsReady = _pushNotifications.initialize(
+      onOvertimeReminder: _openOvertimeReminder,
+      onCheckoutReminder: _openCheckoutReminder,
+      onOpenNotification: _openNotification,
+      onForegroundNotification: _onForegroundNotification,
     );
+    unawaited(_notificationsReady);
   }
 
   Future<void> _afterStaffAuthenticated() async {
+    await _notificationsReady;
     await _pushNotifications.registerAfterAuthentication(
       registerToken: _controller.repository.registerDeviceToken,
     );
-    if (_pendingOvertimeReminder) {
+    if (_pendingNotification case final data?) {
+      _pendingNotification = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openNotification(data));
+    }
+    if (_pendingOvertimeReminder || _pendingCheckoutReminder) {
+      final openOvertime = _pendingOvertimeReminder;
+      final openCheckout = _pendingCheckoutReminder;
       _pendingOvertimeReminder = false;
+      _pendingCheckoutReminder = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        _pushOvertimeScreen();
+        if (openOvertime) _pushOvertimeScreen();
+        if (openCheckout) _pushAttendanceScreen();
       });
     }
+  }
+
+  /// A tapped push: open the work / office work / attendance screen it is
+  /// about, or the notifications list when it has no dedicated screen.
+  Future<void> _openNotification(Map<String, dynamic> data) async {
+    final navigator = staffNavigatorKey.currentState;
+    if (!_controller.data.isSignedIn || navigator == null) {
+      // Cold start from a tap: open it once the session is restored.
+      _pendingNotification = data;
+      return;
+    }
+    final opened = await openNotificationTarget(
+      navigator,
+      _controller,
+      type: data['type']?.toString() ?? '',
+      referenceType: data['referenceType']?.toString(),
+      referenceId: data['referenceId']?.toString(),
+    );
+    if (!opened) {
+      navigator.push(
+        MaterialPageRoute<void>(builder: (_) => const StaffNotificationsScreen()),
+      );
+    }
+  }
+
+  /// A push arrived while the app is open: refresh the unread badge and, for
+  /// work or office work, the lists that changed.
+  Future<void> _onForegroundNotification(Map<String, dynamic> data) async {
+    if (!_controller.data.isSignedIn) return;
+    await _controller.repository.fetchNotifications();
+    await _controller.refresh();
+  }
+
+  Future<void> _openCheckoutReminder() async {
+    if (!_controller.data.isSignedIn) {
+      _pendingCheckoutReminder = true;
+      return;
+    }
+    _pushAttendanceScreen();
+  }
+
+  void _pushAttendanceScreen() {
+    final navigator = staffNavigatorKey.currentState;
+    if (navigator == null) {
+      _pendingCheckoutReminder = true;
+      return;
+    }
+    if (_attendanceRouteOpen) return;
+    _attendanceRouteOpen = true;
+    navigator
+        .push(MaterialPageRoute<void>(builder: (_) => const AttendanceScreen()))
+        .whenComplete(() => _attendanceRouteOpen = false);
   }
 
   Future<void> _openOvertimeReminder() async {
@@ -126,9 +218,8 @@ class _StaffAppState extends State<StaffApp> {
     navigator
         .push(
           MaterialPageRoute<void>(
-            builder: (_) => const OvertimeHistoryScreen(
-              showReminderNotice: true,
-            ),
+            builder: (_) =>
+                const OvertimeHistoryScreen(showReminderNotice: true),
           ),
         )
         .whenComplete(() => _overtimeRouteOpen = false);

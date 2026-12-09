@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../data/models/enums.dart';
@@ -7,18 +7,53 @@ import '../../data/staff_repository.dart';
 import '../../state/app_controller.dart';
 import '../../widgets/action_widgets.dart';
 
-/// §7 — APPROVE TRANSFER / KEEP CURRENT ASSIGNMENT.
+/// Managers choose an eligible assignee or keep the current assignment.
 ///
-/// The manager can read the employee's reason before deciding, which is the
-/// point of the approval step; it is rendered above the buttons rather than
-/// hidden behind a tap.
+/// The employee's reason is shown on the request card; selecting a replacement
+/// and approving the request performs the reassignment atomically.
 class TransferDecisionBar extends StatelessWidget {
   const TransferDecisionBar({super.key, required this.request});
 
   final TransferRequest request;
 
   Future<void> _approve(BuildContext context) async {
-    final result = await AppScope.read(context).approveTransfer(request.id);
+    final targetsResult = await AppScope.read(
+      context,
+    ).fetchReassignmentTargets(request.workId);
+    if (!context.mounted) return;
+    if (targetsResult is Failure<List<StaffMember>>) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(targetsResult.error!)));
+      return;
+    }
+    final staff = (targetsResult as Success<List<StaffMember>>).value;
+    if (staff.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No eligible staff are available to assign.'),
+        ),
+      );
+      return;
+    }
+    final targetEmployeeId = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: const Text('Reassign work to'),
+        children: staff
+            .map(
+              (member) => SimpleDialogOption(
+                onPressed: () => Navigator.of(dialogContext).pop(member.id),
+                child: Text('${member.name} · ${member.role}'),
+              ),
+            )
+            .toList(),
+      ),
+    );
+    if (!context.mounted || targetEmployeeId == null) return;
+    final result = await AppScope.read(
+      context,
+    ).approveTransfer(request.id, targetEmployeeId: targetEmployeeId);
     if (!context.mounted) return;
     _report(context, result);
   }
@@ -39,8 +74,9 @@ class TransferDecisionBar extends StatelessWidget {
     messenger.showSnackBar(
       SnackBar(
         content: Text(
-          updated.status == TransferStatus.transferred
-              ? 'Transfer approved. ${updated.requestedStaffName} now owns '
+          updated.status == TransferStatus.transferApproved ||
+                  updated.status == TransferStatus.transferred
+              ? 'Work reassigned to ${updated.requestedStaffName} for '
                     '${updated.workId}.'
               : 'Original assignment kept for ${updated.workId}.',
         ),
@@ -65,7 +101,7 @@ class TransferDecisionBar extends StatelessWidget {
             const SizedBox(width: 7),
             const Expanded(
               child: Text(
-                'Review the reason above before deciding.',
+                'Choose an eligible staff member to take this assignment.',
                 style: TextStyle(
                   color: AppColors.muted,
                   fontSize: 11.5,
@@ -77,7 +113,7 @@ class TransferDecisionBar extends StatelessWidget {
         ),
         const SizedBox(height: 11),
         PrimaryButton(
-          label: 'APPROVE TRANSFER',
+          label: 'REASSIGN TO STAFF',
           icon: Icons.thumb_up_alt_outlined,
           busy: busy,
           onPressed: () => _approve(context),

@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../../core/attendance_policy.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
@@ -24,6 +25,15 @@ Future<void> showAttendanceSheet(
   }
   if (record.isCheckedIn) {
     return showCheckOutSheet(context, record: record, now: now);
+  }
+  final current = DateTime.now();
+  if (!AttendanceTiming.isCheckInOpen(current)) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(AttendanceTiming.checkInClosedMessage(current))),
+      );
+    return Future<void>.value();
   }
   return showCheckInSheet(context, record: record, now: now);
 }
@@ -176,6 +186,12 @@ class _CheckInSheetState extends State<_CheckInSheet> {
 
   Future<void> _mark(BuildContext context) async {
     if (_submitting) return;
+    // The sheet may have been left open past the end of a window.
+    final current = DateTime.now();
+    if (!AttendanceTiming.isCheckInOpen(current)) {
+      setState(() => _error = AttendanceTiming.checkInClosedMessage(current));
+      return;
+    }
     setState(() {
       _submitting = true;
       _error = null;
@@ -257,7 +273,9 @@ class _CheckInSheetState extends State<_CheckInSheet> {
         ],
         const InfoCallout(
           icon: Icons.waving_hand_rounded,
-          message: 'Ready to start your workday?',
+          message:
+              'Ready to start your workday? Check-in is open '
+              '${AttendanceTiming.checkInWindowsText}.',
         ),
         const SizedBox(height: 20),
         PrimaryButton(
@@ -277,27 +295,129 @@ class _CheckInSheetState extends State<_CheckInSheet> {
 }
 
 /// §14 — "Are you sure you want to check out?" with the day's figures.
-class _CheckOutSheet extends StatelessWidget {
+class _CheckOutSheet extends StatefulWidget {
   const _CheckOutSheet({required this.record, required this.now});
 
   final AttendanceRecord record;
   final DateTime now;
 
+  @override
+  State<_CheckOutSheet> createState() => _CheckOutSheetState();
+}
+
+class _CheckOutSheetState extends State<_CheckOutSheet> {
+  bool _submitting = false;
+  String? _error;
+
+  Future<Position?> _captureCheckOutLocation(BuildContext context) async {
+    if (!await Geolocator.isLocationServiceEnabled()) {
+      if (!mounted || !context.mounted) return null;
+      final openSettings = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Turn on location'),
+          content: const Text(
+            'Enable Location Services to record your checkout location.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Open settings'),
+            ),
+          ],
+        ),
+      );
+      if (openSettings == true) await Geolocator.openLocationSettings();
+      return null;
+    }
+
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+    if (permission == LocationPermission.deniedForever ||
+        permission == LocationPermission.denied) {
+      if (!mounted || !context.mounted) return null;
+      final openSettings = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Location permission required'),
+          content: const Text(
+            'Allow location access to record your checkout location.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Open app settings'),
+            ),
+          ],
+        ),
+      );
+      if (openSettings == true) await Geolocator.openAppSettings();
+      return null;
+    }
+
+    try {
+      return await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 20),
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error =
+              'Could not get your current location. Turn on location and try again.',
+        );
+      }
+      return null;
+    }
+  }
+
   Future<void> _confirm(BuildContext context) async {
-    final result = await AppScope.read(context).checkOut();
-    if (!context.mounted) return;
+    if (_submitting) return;
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    final position = await _captureCheckOutLocation(context);
+    if (!mounted || !context.mounted) return;
+    if (position == null) {
+      setState(() => _submitting = false);
+      return;
+    }
+    final result = await AppScope.read(
+      context,
+    ).checkOut(latitude: position.latitude, longitude: position.longitude);
+    if (!mounted || !context.mounted) return;
 
     if (result is Failure<AttendanceRecord>) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(result.error!)));
+      setState(() {
+        _submitting = false;
+        _error = result.error ?? 'Could not check out.';
+      });
       return;
     }
 
     final updated = (result as Success<AttendanceRecord>).value;
     final start = updated.checkIn;
     final end = updated.checkOut;
-    if (!context.mounted) return;
+    if (start == null || end == null) {
+      setState(() {
+        _submitting = false;
+        _error = 'The server did not return checkout details.';
+      });
+      return;
+    }
 
     Navigator.of(context).pop();
     await Navigator.of(context).push(
@@ -307,8 +427,8 @@ class _CheckOutSheet extends StatelessWidget {
           icon: Icons.task_alt_rounded,
           tint: AppColors.primary,
           rows: <({String label, String value})>[
-            (label: 'Check-in', value: Formatters.time(start!)),
-            (label: 'Check-out', value: Formatters.time(end!)),
+            (label: 'Check-in', value: Formatters.time(start)),
+            (label: 'Check-out', value: Formatters.time(end)),
             (
               label: 'Total Working Hours',
               value: Formatters.hoursMinutes(updated.workedHours()),
@@ -326,16 +446,24 @@ class _CheckOutSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final busy = AppScope.of(context).data.busy;
-    final checkIn = record.checkIn;
-    final worked = record.workedHours(now: now);
-    final expected = record.expectedHours;
+    final busy = _submitting || AppScope.of(context).data.busy;
+    final checkIn = widget.record.checkIn;
+    final worked = widget.record.workedHours(now: widget.now);
+    final expected = widget.record.expectedHours;
     final estimatedOvertime = (worked - expected).clamp(0.0, double.infinity);
 
     return SheetShell(
       title: 'Check Out',
       subtitle: 'End your working day.',
       children: [
+        if (_error case final error?) ...[
+          InfoCallout(
+            icon: Icons.error_outline_rounded,
+            message: error,
+            tone: CalloutTone.danger,
+          ),
+          const SizedBox(height: 12),
+        ],
         const InfoCallout(
           icon: Icons.help_outline_rounded,
           message: 'Are you sure you want to check out?',
@@ -351,7 +479,7 @@ class _CheckOutSheet extends StatelessWidget {
             ),
             (
               label: 'Current Time',
-              value: Formatters.time(now),
+              value: Formatters.time(widget.now),
               highlight: false,
             ),
             (

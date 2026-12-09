@@ -1,9 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/models/booking.dart';
+import '../../data/models/customer.dart';
 import '../../state/app_state.dart';
 import '../../widgets/common_widgets.dart';
 import '../../widgets/feedback_views.dart';
@@ -56,6 +57,11 @@ class ProfileScreen extends StatelessWidget {
         title: const Text('Profile'),
         actions: [
           IconButton(
+            tooltip: 'Edit profile',
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () => _editProfile(context, controller, customer),
+          ),
+          IconButton(
             tooltip: 'Sign out',
             icon: const Icon(Icons.logout_rounded),
             onPressed: () => _confirmSignOut(context, controller),
@@ -97,7 +103,7 @@ class ProfileScreen extends StatelessWidget {
                 ),
                 ProfileInfoTile(
                   icon: Icons.calendar_today_rounded,
-                  label: 'Member since',
+                  label: 'Customer since',
                   value: customer.memberSince,
                   isLast: true,
                 ),
@@ -205,7 +211,136 @@ class ProfileScreen extends StatelessWidget {
         ],
       ),
     );
+    if (!context.mounted) return;
     if (confirmed == true) controller.signOut();
+  }
+
+  Future<void> _editProfile(
+    BuildContext context,
+    AppController controller,
+    Customer customer,
+  ) async {
+    final name = TextEditingController(text: customer.name);
+    final email = TextEditingController(text: customer.email);
+    final phone = TextEditingController(text: customer.phone);
+    var saving = false;
+    String? error;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: const Text('Edit profile'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: name,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(labelText: 'Full name'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: email,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(labelText: 'Email'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: phone,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(
+                    labelText: 'Contact number',
+                  ),
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    error!,
+                    style: TextStyle(
+                      color: Theme.of(dialogContext).colorScheme.error,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving
+                  ? null
+                  : () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final parts = name.text.trim().split(RegExp(r'\s+'));
+                      final emailValue = email.text.trim().toLowerCase();
+                      final phoneValue = phone.text.trim();
+                      if (parts.length < 2) {
+                        setDialogState(() => error = 'Enter your full name.');
+                        return;
+                      }
+                      if (!RegExp(
+                        r'^[\w.+-]+@[\w-]+\.[\w.-]+$',
+                      ).hasMatch(emailValue)) {
+                        setDialogState(
+                          () => error = 'Enter a valid email address.',
+                        );
+                        return;
+                      }
+                      if (!RegExp(
+                        r'^\+?[0-9][0-9\s\-]{6,14}[0-9]$',
+                      ).hasMatch(phoneValue)) {
+                        setDialogState(
+                          () => error = 'Enter a valid contact number.',
+                        );
+                        return;
+                      }
+                      setDialogState(() {
+                        saving = true;
+                        error = null;
+                      });
+                      try {
+                        await controller.repository.updateCustomerProfile(
+                          firstName: parts.first,
+                          lastName: parts.skip(1).join(' '),
+                          email: emailValue,
+                          phone: phoneValue,
+                        );
+                        await controller.reload();
+                        if (dialogContext.mounted) {
+                          Navigator.of(dialogContext).pop();
+                        }
+                      } on Object catch (cause) {
+                        if (dialogContext.mounted) {
+                          setDialogState(() {
+                            saving = false;
+                            error = cause is DataFailure
+                                ? cause.message
+                                : 'Could not update your profile.';
+                          });
+                        }
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    name.dispose();
+    email.dispose();
+    phone.dispose();
   }
 }
 

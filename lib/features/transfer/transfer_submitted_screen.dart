@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
@@ -10,8 +10,7 @@ import '../../widgets/staff_widgets.dart';
 
 /// "Transfer Submitted" confirmation (spec §6).
 ///
-/// Shows the audit trail of the request and, when the policy requires it,
-/// makes the manager-approval step explicit.
+/// Shows the reassignment request and makes the manager assignment step explicit.
 class TransferSubmittedScreen extends StatelessWidget {
   const TransferSubmittedScreen({super.key, required this.request});
 
@@ -41,7 +40,7 @@ class TransferSubmittedScreen extends StatelessWidget {
               const _SubmittedHero(),
               const SizedBox(height: 20),
               Text(
-                'Transfer Submitted',
+                'Reassignment Request Sent',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   color: AppColors.ink,
@@ -53,8 +52,8 @@ class TransferSubmittedScreen extends StatelessWidget {
               const SizedBox(height: 8),
               Text(
                 request.requiresManagerApproval
-                    ? 'Waiting for Manager Approval'
-                    : 'Your manager has been notified of this transfer.',
+                    ? 'Waiting for Manager Reassignment'
+                    : 'Your manager has been notified of this request.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: request.requiresManagerApproval
@@ -134,7 +133,9 @@ class _Details extends StatelessWidget {
           DetailRow(
             icon: Icons.person_add_alt_rounded,
             label: 'New Employee',
-            value: request.requestedStaffName,
+            value: request.requestedStaffName.isEmpty
+                ? 'To be assigned by your manager'
+                : request.requestedStaffName,
           ),
           DetailRow(
             icon: Icons.notes_rounded,

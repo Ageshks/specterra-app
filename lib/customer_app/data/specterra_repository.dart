@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:file_saver/file_saver.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../core/network/api_client.dart';
 import '../state/app_data.dart' show DataFailure;
@@ -154,15 +155,18 @@ class SpecterraRepository {
   }) : _api = api ?? ApiClient();
 
   final Duration latency;
-  final ApiClient _api;
+  ApiClient _api;
 
   ApiClient get api => _api;
 
   /// Lets the auth flow share one authenticated client with this repository.
+  ///
+  /// The client itself is shared (not just a copy of the access token) so the
+  /// refresh token travels with it: when the 15-minute access token expires —
+  /// e.g. after the app sat in the background — a 401 is transparently
+  /// refreshed and retried, and sign-out clears both at once.
   void useApiClient(ApiClient client) {
-    // ApiClient holds the bearer token; repositories created before login
-    // pick it up by copying the token over.
-    if (client.token != null) _api.setToken(client.token);
+    _api = client;
   }
 
   /// Bookings created during this session, newest first (kept in memory so
@@ -214,7 +218,7 @@ class SpecterraRepository {
     try {
       final raw = await _api.get(
         '/products',
-        query: {'companySlug': companySlug.trim()},
+        query: {'companySlug': companySlug.trim(), 'limit': '100'},
       );
       return _asList(raw)
           .where((json) => json['isActive'] != false && json['active'] != false)
@@ -251,15 +255,19 @@ class SpecterraRepository {
     final query = <String, String>{};
     if (page != null) query['page'] = page.toString();
     if (limit != null) query['limit'] = limit.toString();
-    if (search != null && search.trim().isNotEmpty)
+    if (search != null && search.trim().isNotEmpty) {
       query['search'] = search.trim();
-    if (categoryId != null && categoryId.trim().isNotEmpty)
+    }
+    if (categoryId != null && categoryId.trim().isNotEmpty) {
       query['categoryId'] = categoryId.trim();
+    }
     if (isActive != null) query['isActive'] = isActive.toString();
-    if (sortBy != null && sortBy.trim().isNotEmpty)
+    if (sortBy != null && sortBy.trim().isNotEmpty) {
       query['sortBy'] = sortBy.trim();
-    if (sortOrder != null && sortOrder.trim().isNotEmpty)
+    }
+    if (sortOrder != null && sortOrder.trim().isNotEmpty) {
       query['sortOrder'] = sortOrder.trim();
+    }
     try {
       final raw = await _api.get(
         '/services',
@@ -549,10 +557,11 @@ class SpecterraRepository {
     int page = 1,
     int limit = 20,
   }) async {
-    if (!_api.hasToken)
+    if (!_api.hasToken) {
       throw const DataFailure(
         'Sign in with your customer account to view service reports.',
       );
+    }
     try {
       final raw = await _api.get(
         '/customers/me/service-history',
@@ -589,6 +598,61 @@ class SpecterraRepository {
     }
   }
 
+  Future<String?> downloadCustomerServiceReportPdf({
+    required String reportId,
+    required String reportNumber,
+  }) async {
+    try {
+      final bytes = await _api.getBytes('/service-reports/$reportId/pdf');
+      return await FileSaver.instance.saveAs(
+        name: _safeFileName(reportNumber, 'service-report'),
+        bytes: bytes,
+        fileExtension: 'pdf',
+        mimeType: MimeType.pdf,
+      );
+    } on ApiException catch (error) {
+      throw DataFailure(error.message);
+    }
+  }
+
+  Future<String?> downloadCustomerInvoiceForBooking(String bookingId) async {
+    try {
+      final invoices = _asList(await _api.get('/billing'));
+      Map<String, dynamic>? invoice;
+      for (final item in invoices) {
+        final booking = item['booking'] is Map
+            ? Map<String, dynamic>.from(item['booking'] as Map)
+            : const <String, dynamic>{};
+        if (item['bookingId']?.toString() == bookingId ||
+            booking['id']?.toString() == bookingId) {
+          invoice = item;
+          break;
+        }
+      }
+      final invoiceId = invoice?['id']?.toString();
+      if (invoiceId == null || invoiceId.isEmpty) {
+        throw const DataFailure(
+          'No finalized invoice is available for this booking yet.',
+        );
+      }
+      final bytes = await _api.getBytes('/billing/$invoiceId/pdf');
+      final invoiceNumber = invoice!['invoiceNumber']?.toString() ?? 'invoice';
+      return await FileSaver.instance.saveAs(
+        name: _safeFileName(invoiceNumber, 'invoice'),
+        bytes: bytes,
+        fileExtension: 'pdf',
+        mimeType: MimeType.pdf,
+      );
+    } on ApiException catch (error) {
+      throw DataFailure(error.message);
+    }
+  }
+
+  String _safeFileName(String value, String fallback) {
+    final name = value.trim().replaceAll(RegExp(r'[^A-Za-z0-9._-]+'), '_');
+    return name.isEmpty ? fallback : name;
+  }
+
   // ---------------------------------------------------------------- checkups
 
   /// No `GET /checkups` on the server — checkups are session-local until the
@@ -600,11 +664,18 @@ class SpecterraRepository {
   // ----------------------------------------------------------------- account
 
   Future<Customer> fetchCustomer() async {
-    // Live VPS profile endpoints (auth required). Throws [DataFailure] when
-    // the server can't return a profile — no fake customer fallback.
-    for (final path in ['/auth/me', '/users/me']) {
+    // The customer profile includes the company slug needed to load its
+    // product catalogue; auth/me only exposes the company ID.
+    for (final path in ['/customers/me/profile', '/auth/me', '/users/me']) {
       try {
         final raw = await _api.get(path);
+        if (path == '/customers/me/profile' && raw is Map) {
+          final envelope = Map<String, dynamic>.from(raw);
+          final profile = envelope['data'] ?? raw;
+          if (profile is Map) {
+            return Customer.fromJson(Map<String, dynamic>.from(profile));
+          }
+        }
         final user = extractUserMap(raw);
         if (user != null) return Customer.fromJson(user);
       } on ApiException catch (error) {
@@ -617,6 +688,27 @@ class SpecterraRepository {
       }
     }
     throw const DataFailure('Could not load your profile. Please try again.');
+  }
+
+  Future<void> updateCustomerProfile({
+    required String firstName,
+    required String lastName,
+    required String email,
+    required String phone,
+  }) async {
+    try {
+      await _api.patch(
+        '/customers/me/profile',
+        body: {
+          'firstName': firstName,
+          'lastName': lastName,
+          'email': email,
+          'phone': phone,
+        },
+      );
+    } on ApiException catch (error) {
+      throw DataFailure(error.message);
+    }
   }
 
   /// Service locations (addresses) are stored on the backend under

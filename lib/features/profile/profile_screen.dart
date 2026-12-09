@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
@@ -106,8 +106,8 @@ class ProfileScreen extends StatelessWidget {
           const SizedBox(height: 18),
           const InfoNote(
             message:
-                'Assigned work cannot be rejected. If you cannot attend, '
-                'transfer it to an available colleague with a reason.',
+                'If you cannot attend assigned work, request reassignment '
+                'from your manager and include a reason.',
           ),
           const SizedBox(height: 14),
           const Center(
@@ -149,6 +149,7 @@ Future<void> _confirmSignOut(BuildContext context) async {
   if (confirmed != true || !context.mounted) return;
 
   await AppScope.read(context).signOut();
+  if (!context.mounted) return;
   Navigator.of(context).pushAndRemoveUntil(
     MaterialPageRoute<void>(builder: (_) => const UnifiedHomeScreen()),
     (route) => false,
