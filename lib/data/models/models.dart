@@ -2163,12 +2163,19 @@ class AttendanceSummary {
       overtimeHours: pickDouble(['overtimeHours', 'overtime']),
     );
   }
-  static AttendanceSummary fromRecords(List<AttendanceRecord> records) {
+
+  /// [approvedOvertimeHours] is the approved overtime for the same period
+  /// (see `AttendanceCalc.totalApprovedOvertimeHours`); it is not derived
+  /// from check-in/out because check-out is capped at 5:30 PM.
+  static AttendanceSummary fromRecords(
+    List<AttendanceRecord> records, {
+    double approvedOvertimeHours = 0,
+  }) {
     var present = 0;
     var absent = 0;
     var leave = 0;
     var late = 0;
-    var overtime = 0.0;
+    final overtime = approvedOvertimeHours;
 
     for (final record in records) {
       switch (record.status) {
@@ -2185,7 +2192,6 @@ class AttendanceSummary {
         case AttendanceStatus.notCheckedIn:
           break;
       }
-      overtime += record.overtimeHours();
     }
 
     return AttendanceSummary(

@@ -39,7 +39,10 @@ class _AttendanceHistoryScreenState extends State<AttendanceHistoryScreen> {
   Widget build(BuildContext context) {
     final data = AppScope.of(context).data;
     final records = _filter(data.attendance, DateTime.now());
-    final total = records.fold<double>(0, (sum, r) => sum + r.overtimeHours());
+    final total = AttendanceCalc.totalApprovedOvertimeHours(
+      records,
+      data.overtime,
+    );
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -215,7 +218,10 @@ class AttendanceRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final checkIn = record.checkIn;
     final checkOut = record.checkOut;
-    final overtime = record.overtimeHours();
+    final overtime = AttendanceCalc.approvedOvertimeHours(
+      AppScope.of(context).data.overtime,
+      record.date,
+    );
 
     return AppCard(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),

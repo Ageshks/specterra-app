@@ -38,8 +38,14 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       start: month.start,
       end: month.end,
     );
-    final summary = AttendanceSummary.fromRecords(monthRecords);
-    final overtime = AttendanceCalc.withOvertime(monthRecords);
+    final summary = AttendanceSummary.fromRecords(
+      monthRecords,
+      approvedOvertimeHours: AttendanceCalc.totalApprovedOvertimeHours(
+        monthRecords,
+        data.overtime,
+      ),
+    );
+    final overtime = AttendanceCalc.withOvertime(monthRecords, data.overtime);
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -205,6 +211,7 @@ class OvertimePreview extends StatelessWidget {
     }
 
     final visible = records.take(_previewCount).toList();
+    final approved = AppScope.of(context).data.overtime;
 
     return AppCard(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -219,7 +226,7 @@ class OvertimePreview extends StatelessWidget {
                   Expanded(child: _OvertimeLine(record: visible[i])),
                   const SizedBox(width: 8),
                   Text(
-                    '+${Formatters.hoursMinutes(visible[i].overtimeHours())}',
+                    '+${Formatters.hoursMinutes(AttendanceCalc.approvedOvertimeHours(approved, visible[i].date))}',
                     style: const TextStyle(
                       color: AppColors.warning,
                       fontSize: 13,

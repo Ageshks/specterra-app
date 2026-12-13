@@ -4,6 +4,7 @@ import 'package:geolocator/geolocator.dart';
 import '../../core/attendance_policy.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/attendance_calc.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/models/models.dart';
 import '../../data/staff_repository.dart';
@@ -419,6 +420,10 @@ class _CheckOutSheetState extends State<_CheckOutSheet> {
       return;
     }
 
+    final approvedOvertime = AttendanceCalc.approvedOvertimeHours(
+      AppScope.read(context).data.overtime,
+      updated.date,
+    );
     Navigator.of(context).pop();
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -435,7 +440,7 @@ class _CheckOutSheetState extends State<_CheckOutSheet> {
             ),
             (
               label: 'Overtime',
-              value: Formatters.hoursMinutes(updated.overtimeHours()),
+              value: Formatters.hoursMinutes(approvedOvertime),
             ),
           ],
           ctaLabel: 'Return to Dashboard',
@@ -592,7 +597,10 @@ class _CompletedSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final checkIn = record.checkIn;
     final checkOut = record.checkOut;
-    final overtime = record.overtimeHours();
+    final overtime = AttendanceCalc.approvedOvertimeHours(
+      AppScope.of(context).data.overtime,
+      record.date,
+    );
 
     return SheetShell(
       title: 'Attendance Completed',
