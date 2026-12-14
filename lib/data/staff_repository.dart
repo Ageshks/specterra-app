@@ -1363,6 +1363,22 @@ class StaffRepository {
     );
   }
 
+  /// Today's attendance as last loaded, without a network call.
+  AttendanceRecord? get cachedToday => _today;
+
+  /// Reports the current location for today's open attendance via
+  /// `POST /attendance/location`. If the staff member is later checked out
+  /// automatically, the server uses this as the check-out location.
+  Future<void> reportAttendanceLocation({
+    required double latitude,
+    required double longitude,
+  }) async {
+    await _api.post(
+      '/attendance/location',
+      body: {'latitude': latitude, 'longitude': longitude},
+    );
+  }
+
   /// Marks the start of the working day via `POST /attendance/check-in`.
   ///
   /// Rejects a second check-in on the same day — the server enforces this

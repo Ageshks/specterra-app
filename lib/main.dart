@@ -12,6 +12,7 @@ import 'features/attendance/attendance_screen.dart';
 import 'features/attendance/overtime_history_screen.dart';
 import 'features/splash/splash_screen.dart';
 import 'state/app_controller.dart';
+import 'core/attendance_location_reporter.dart';
 import 'core/notifications/notification_router.dart';
 import 'features/notifications/staff_notifications_screen.dart';
 
@@ -101,6 +102,8 @@ class StaffApp extends StatefulWidget {
 class _StaffAppState extends State<StaffApp> {
   final AppController _controller = AppController();
   final PushNotificationService _pushNotifications = PushNotificationService();
+  late final AttendanceLocationReporter _locationReporter =
+      AttendanceLocationReporter(_controller);
   late final Future<void> _notificationsReady;
   bool _pendingOvertimeReminder = false;
   bool _pendingCheckoutReminder = false;
@@ -127,6 +130,8 @@ class _StaffAppState extends State<StaffApp> {
   }
 
   Future<void> _afterStaffAuthenticated() async {
+    _locationReporter.start();
+    unawaited(_locationReporter.report(force: true));
     await _notificationsReady;
     await _pushNotifications.registerAfterAuthentication(
       registerToken: _controller.repository.registerDeviceToken,
@@ -176,6 +181,11 @@ class _StaffAppState extends State<StaffApp> {
     if (!_controller.data.isSignedIn) return;
     await _controller.repository.fetchNotifications();
     await _controller.refresh();
+    // "Confirm your check-out" (5:30 PM): make sure the latest location is on
+    // file in case the day is closed automatically.
+    if (data['type']?.toString().toUpperCase() == 'ATTENDANCE_REMINDER') {
+      await _locationReporter.report(force: true);
+    }
   }
 
   Future<void> _openCheckoutReminder() async {
@@ -228,6 +238,7 @@ class _StaffAppState extends State<StaffApp> {
   @override
   void dispose() {
     unawaited(_pushNotifications.dispose());
+    _locationReporter.dispose();
     _controller.dispose();
     super.dispose();
   }
