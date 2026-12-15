@@ -117,7 +117,7 @@ void main() {
       expect(localNotifications.scheduled, hasLength(2));
       expect(
         localNotifications.scheduled.map((notification) => notification.title),
-        containsAll(['Regular hours end soon', 'Checked out at 5:30 PM']),
+        containsAll(['Regular hours end soon', 'Regular hours ended']),
       );
       final overtime = localNotifications.scheduled.firstWhere(
         (notification) => notification.id == 88001,

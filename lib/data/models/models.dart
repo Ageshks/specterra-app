@@ -1275,6 +1275,8 @@ class AttendanceRecord {
     this.note = '',
     this.workingMinutes,
     this.isAutoCheckedOut = false,
+    this.netOvertimeMinutes = 0,
+    this.overtimeUsedForShortfall = 0,
   });
 
   /// A blank "not checked in" record for [date].
@@ -1288,7 +1290,9 @@ class AttendanceRecord {
       expectedHours = AttendancePolicy.expectedHours,
       note = '',
       workingMinutes = null,
-      isAutoCheckedOut = false;
+      isAutoCheckedOut = false,
+      netOvertimeMinutes = 0,
+      overtimeUsedForShortfall = 0;
 
   final String id;
   final DateTime date;
@@ -1299,6 +1303,13 @@ class AttendanceRecord {
   final String note;
   final int? workingMinutes;
   final bool isAutoCheckedOut;
+
+  /// Approved overtime left after making up the 8 h 30 min day. Calculated by
+  /// the server so the app and the admin panel always agree.
+  final int netOvertimeMinutes;
+
+  /// Approved overtime that made up the hours missing from the day.
+  final int overtimeUsedForShortfall;
 
   bool get isCheckedIn => checkIn != null;
   bool get isCheckedOut => checkOut != null;
@@ -1312,11 +1323,8 @@ class AttendanceRecord {
     return end.difference(start).inMinutes / 60.0;
   }
 
-  /// Hours beyond [expectedHours], floored at zero.
-  double overtimeHours({DateTime? now}) {
-    final extra = workedHours(now: now) - expectedHours;
-    return extra > 0 ? extra : 0;
-  }
+  /// Approved overtime for the day, after short hours are made up.
+  double overtimeHours() => netOvertimeMinutes / 60;
 
   AttendanceRecord copyWith({
     AttendanceStatus? status,
@@ -1334,6 +1342,8 @@ class AttendanceRecord {
       note: note ?? this.note,
       workingMinutes: workingMinutes,
       isAutoCheckedOut: isAutoCheckedOut,
+      netOvertimeMinutes: netOvertimeMinutes,
+      overtimeUsedForShortfall: overtimeUsedForShortfall,
     );
   }
 
@@ -1421,6 +1431,9 @@ class AttendanceRecord {
       checkOut: checkOut,
       note: pick(['note', 'remarks']),
       workingMinutes: workingMinutes,
+      netOvertimeMinutes: int.tryParse(pick(['netOvertimeMinutes'])) ?? 0,
+      overtimeUsedForShortfall:
+          int.tryParse(pick(['overtimeUsedForShortfall'])) ?? 0,
       isAutoCheckedOut:
           json['isAutoCheckedOut'] == true ||
           json['autoCheckedOut'] == true ||
@@ -1452,7 +1465,20 @@ class OvertimeEntry {
     this.endTime,
     this.remarks = '',
     this.requestedMinutes = 0,
+    this.endLabel = '',
+    this.netOvertimeMinutes,
+    this.overtimeUsedForShortfall = 0,
   });
+
+  /// Planned finish, e.g. `7:30 PM`. Overtime always starts at 5:30 PM.
+  final String endLabel;
+
+  /// Overtime left after making up the 8 h 30 min day; for a pending request,
+  /// what approving it would give. Null when the server did not send it.
+  final int? netOvertimeMinutes;
+
+  /// The part that makes up hours missing from the 8 h 30 min day.
+  final int overtimeUsedForShortfall;
 
   final String id;
   final DateTime date;
@@ -1541,6 +1567,19 @@ class OvertimeEntry {
       remarks: pick(['rejectionRemarks', 'reviewNote', 'remarks']),
       requestedMinutes:
           (pickDouble(['requestedMinutes', 'durationMinutes']) ?? 0).round(),
+      endLabel: _clockLabel(end),
+      netOvertimeMinutes: pickDouble(['netOvertimeMinutes'])?.round(),
+      overtimeUsedForShortfall:
+          (pickDouble(['overtimeUsedForShortfall']) ?? 0).round(),
+    );
+  }
+
+  /// `19:30:00` → `7:30 PM`; empty when the value is not a clock time.
+  static String _clockLabel(String value) {
+    final match = RegExp(r'^(\d{2}):(\d{2})').firstMatch(value);
+    if (match == null) return '';
+    return AttendanceTiming.clockLabel(
+      int.parse(match[1]!) * 60 + int.parse(match[2]!),
     );
   }
 }
@@ -1555,6 +1594,8 @@ class OvertimeEligibility {
     this.checkInTime,
     this.checkOutTime,
     this.eligibleAt,
+    this.applicationDeadline,
+    this.shortfallMinutes = 0,
     this.hasOngoingWork = false,
     this.canApply = false,
     this.existingRequest,
@@ -1566,6 +1607,10 @@ class OvertimeEligibility {
   final DateTime? checkInTime;
   final DateTime? checkOutTime;
   final DateTime? eligibleAt;
+  final DateTime? applicationDeadline;
+
+  /// Minutes short of the 8 h 30 min day, which overtime makes up first.
+  final int shortfallMinutes;
   final bool hasOngoingWork;
   final bool canApply;
   final OvertimeEntry? existingRequest;
@@ -1581,6 +1626,9 @@ class OvertimeEligibility {
       checkInTime: parse('checkInTime'),
       checkOutTime: parse('checkOutTime'),
       eligibleAt: parse('eligibleAt'),
+      applicationDeadline: parse('applicationDeadline'),
+      shortfallMinutes:
+          int.tryParse(json['shortfallMinutes']?.toString() ?? '') ?? 0,
       hasOngoingWork: json['hasOngoingWork'] == true,
       canApply: json['canApply'] == true,
       existingRequest: request is Map
@@ -2164,18 +2212,12 @@ class AttendanceSummary {
     );
   }
 
-  /// [approvedOvertimeHours] is the approved overtime for the same period
-  /// (see `AttendanceCalc.totalApprovedOvertimeHours`); it is not derived
-  /// from check-in/out because check-out is capped at 5:30 PM.
-  static AttendanceSummary fromRecords(
-    List<AttendanceRecord> records, {
-    double approvedOvertimeHours = 0,
-  }) {
+  static AttendanceSummary fromRecords(List<AttendanceRecord> records) {
     var present = 0;
     var absent = 0;
     var leave = 0;
     var late = 0;
-    final overtime = approvedOvertimeHours;
+    var overtime = 0.0;
 
     for (final record in records) {
       switch (record.status) {
@@ -2192,6 +2234,7 @@ class AttendanceSummary {
         case AttendanceStatus.notCheckedIn:
           break;
       }
+      overtime += record.overtimeHours();
     }
 
     return AttendanceSummary(

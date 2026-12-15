@@ -240,10 +240,22 @@ class _RequestCard extends StatelessWidget {
           '${Formatters.dayMonthYear(request.date)}${request.hours > 0 ? ' · ${Formatters.hoursMinutes(request.hours)}' : ''}',
           style: const TextStyle(fontWeight: FontWeight.w600),
         ),
-        if (request.startTime != null)
+        if (request.endLabel.isNotEmpty)
           Text(
-            'Started ${TimeOfDay.fromDateTime(request.startTime!.toLocal()).format(context)}${request.endTime == null ? '' : ' · ended ${TimeOfDay.fromDateTime(request.endTime!.toLocal()).format(context)}'}',
+            'From 5:30 PM to ${request.endLabel}',
             style: const TextStyle(color: AppColors.muted, fontSize: 12),
+          ),
+        if (request.netOvertimeMinutes case final net?)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              request.overtimeUsedForShortfall > 0
+                  ? '${Formatters.hoursMinutes(request.overtimeUsedForShortfall / 60)} '
+                        'makes up short hours, '
+                        '${Formatters.hoursMinutes(net / 60)} counts as overtime'
+                  : 'All of it counts as overtime',
+              style: const TextStyle(fontSize: 12.5),
+            ),
           ),
         if (request.reason.isNotEmpty)
           Padding(

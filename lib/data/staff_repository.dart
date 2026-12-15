@@ -342,9 +342,16 @@ class StaffRepository {
     return List<TransferRequest>.from(_transfers);
   }
 
-  /// Attendance history: `GET /attendance` (employees own only).
+  /// The server sends managers the whole company's records unless they ask for
+  /// their own; without this a manager's totals would include their team's.
+  Map<String, String> get _ownRecordsQuery => {
+    'limit': '100',
+    if (_role == 'MANAGER') 'mine': 'true',
+  };
+
+  /// The signed-in staff member's own attendance: `GET /attendance`.
   Future<List<AttendanceRecord>> fetchAttendance() async {
-    final raw = await _api.get('/attendance');
+    final raw = await _api.get('/attendance', query: _ownRecordsQuery);
     final records =
         _asList(raw)
             .map((json) {
@@ -398,9 +405,12 @@ class StaffRepository {
     return _today ?? AttendanceRecord.blank(DateTime.now());
   }
 
-  /// Overtime entries: `GET /overtime` (employees own only).
+  /// The signed-in staff member's own overtime: `GET /overtime`.
   Future<List<OvertimeEntry>> fetchOvertime() async {
-    final raw = await _api.get(ApiEndpoints.overtime);
+    final raw = await _api.get(
+      ApiEndpoints.overtime,
+      query: _ownRecordsQuery,
+    );
     final entries =
         _asList(raw)
             .map((json) {

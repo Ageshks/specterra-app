@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/attendance_policy.dart';
-import '../../core/utils/attendance_calc.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
@@ -100,10 +99,7 @@ class _Metrics extends StatelessWidget {
     }
 
     final total = record.workedHours();
-    final overtime = AttendanceCalc.approvedOvertimeHours(
-      AppScope.of(context).data.overtime,
-      record.date,
-    );
+    final overtime = record.overtimeHours();
     return _Row(
       children: [
         _Metric(label: 'Check-in', value: Formatters.time(checkIn)),

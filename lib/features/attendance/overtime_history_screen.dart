@@ -83,25 +83,16 @@ class _OvertimeHistoryScreenState extends State<OvertimeHistoryScreen> {
       return;
     }
     final reason = TextEditingController();
-    // Overtime is the time after regular hours (5:30 PM) until work ended.
-    var start = const TimeOfDay(
-      hour: AttendanceTiming.workdayEndMinutes ~/ 60,
-      minute: AttendanceTiming.workdayEndMinutes % 60,
-    );
-    final nowTime = TimeOfDay.now();
-    TimeOfDay? end =
-        _minutes(nowTime) > AttendanceTiming.workdayEndMinutes ? nowTime : null;
+    // Overtime always starts when regular hours end (5:30 PM), so staff only
+    // choose when they expect to finish.
+    const start = AttendanceTiming.workdayEndMinutes;
+    TimeOfDay? end;
     String? timeError;
     final formKey = GlobalKey<FormState>();
 
     String? validateSpan() {
-      if (end == null) return 'Select when your overtime ended.';
-      if (_minutes(start) < AttendanceTiming.workdayEndMinutes) {
-        return 'Overtime must start at or after 5:30 PM.';
-      }
-      if (_minutes(end!) <= _minutes(start)) {
-        return 'End time must be after the start time.';
-      }
+      if (end == null) return 'Select when you expect to finish.';
+      if (_minutes(end!) <= start) return 'End time must be after 5:30 PM.';
       return null;
     }
 
@@ -109,24 +100,20 @@ class _OvertimeHistoryScreenState extends State<OvertimeHistoryScreen> {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) {
-          Future<void> pick({required bool isStart}) async {
+          Future<void> pickEnd() async {
             final picked = await showTimePicker(
               context: context,
-              initialTime: isStart ? start : (end ?? start),
-              helpText: isStart ? 'Overtime started' : 'Overtime ended',
+              initialTime: end ?? const TimeOfDay(hour: 18, minute: 30),
+              helpText: 'Overtime ends',
             );
             if (picked == null) return;
             setDialogState(() {
-              if (isStart) {
-                start = picked;
-              } else {
-                end = picked;
-              }
+              end = picked;
               timeError = null;
             });
           }
 
-          final span = end == null ? null : _minutes(end!) - _minutes(start);
+          final span = end == null ? null : _minutes(end!) - start;
           return AlertDialog(
             title: const Text('Apply for overtime'),
             content: SingleChildScrollView(
@@ -137,28 +124,32 @@ class _OvertimeHistoryScreenState extends State<OvertimeHistoryScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'Regular hours are 9:00 AM – 5:30 PM. Enter the time you '
-                      'worked after 5:30 PM. Approved overtime first makes up '
-                      'any hours you are short today; the rest counts as overtime.',
+                      'Overtime starts at 5:30 PM once it is approved. It first '
+                      'makes up any hours you are short of 8h 30m today; the '
+                      'rest counts as overtime.',
                       style: TextStyle(color: AppColors.muted, fontSize: 12.5),
                     ),
                     const SizedBox(height: 12),
-                    _TimeField(
-                      label: 'Start time',
-                      value: start.format(context),
-                      onTap: () => pick(isStart: true),
+                    Text(
+                      'Starts at ${AttendanceTiming.clockLabel(start)}',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 10),
                     _TimeField(
                       label: 'End time',
                       value: end?.format(context) ?? 'Select',
-                      onTap: () => pick(isStart: false),
+                      onTap: pickEnd,
                     ),
                     if (span != null && span > 0)
                       Padding(
                         padding: const EdgeInsets.only(top: 8),
                         child: Text(
-                          'Overtime: ${span ~/ 60}h ${span % 60}m',
+                          _splitText(
+                            total: span,
+                            makesUp: span < eligibility.shortfallMinutes
+                                ? span
+                                : eligibility.shortfallMinutes,
+                          ),
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                       ),
@@ -218,7 +209,7 @@ class _OvertimeHistoryScreenState extends State<OvertimeHistoryScreen> {
     setState(() => _submitting = true);
     final result = await AppScope.read(context).repository.requestOvertime(
       date: eligibility.date,
-      startTime: AttendanceTiming.hhmm(_minutes(start)),
+      startTime: AttendanceTiming.hhmm(start),
       endTime: AttendanceTiming.hhmm(_minutes(end!)),
       reason: reason.text,
     );
@@ -307,6 +298,19 @@ class _OvertimeHistoryScreenState extends State<OvertimeHistoryScreen> {
 
   static int _minutes(TimeOfDay time) => time.hour * 60 + time.minute;
 
+  /// What the server told us about a request that already exists.
+  static String _requestText(OvertimeEntry request) {
+    final until = request.endLabel.isEmpty ? '' : ' until ${request.endLabel}';
+    return switch (request.status.toUpperCase()) {
+      'APPROVED' =>
+        'Your overtime is approved. You can work from 5:30 PM$until.',
+      'PENDING' =>
+        'Your request to work from 5:30 PM$until is waiting for approval. '
+            'Time after 5:30 PM counts only once it is approved.',
+      _ => 'Your overtime request was not approved.',
+    };
+  }
+
   Widget _eligibilityCard() {
     final eligibility = _eligibility;
     if (eligibility == null) {
@@ -320,18 +324,23 @@ class _OvertimeHistoryScreenState extends State<OvertimeHistoryScreen> {
     }
     final request = eligibility.existingRequest;
     final allowApply = eligibility.canApply && request == null;
-    final beforeWorkdayEnd = eligibility.eligibleAt != null &&
-        DateTime.now().isBefore(eligibility.eligibleAt!);
+    final now = DateTime.now();
+    final notOpenYet = eligibility.eligibleAt?.isAfter(now) ?? false;
+    final closed = !(eligibility.applicationDeadline?.isAfter(now) ?? true);
     final details = eligibility.checkInTime == null
         ? 'You have not checked in today, so overtime cannot be requested.'
-        : beforeWorkdayEnd
-        ? 'Regular hours end at 5:30 PM. Overtime requests open after that.'
+        : request != null
+        ? _requestText(request)
+        : notOpenYet
+        ? 'You can apply for overtime between 5:15 PM and 5:45 PM.'
+        : closed
+        ? 'Overtime applications closed at 5:45 PM today.'
         : !eligibility.hasOngoingWork
         ? 'Overtime can be requested only while you have work in progress, '
               'or for work you completed after 5:30 PM.'
         : eligibility.canApply
-        ? 'You worked past 5:30 PM. Submit your overtime start and end time '
-              'for approval.'
+        ? 'Still working? Apply before 5:45 PM. Overtime starts at 5:30 PM '
+              'once it is approved.'
         : 'You are not currently eligible to apply.';
     return AppCard(
       child: Column(
@@ -363,6 +372,18 @@ class _OvertimeHistoryScreenState extends State<OvertimeHistoryScreen> {
           if (request != null) ...[
             const SizedBox(height: 12),
             _StatusPill(request.status),
+            if (request.netOvertimeMinutes case final net?
+                when request.status.toUpperCase() != 'REJECTED')
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  _splitText(
+                    total: net + request.overtimeUsedForShortfall,
+                    makesUp: request.overtimeUsedForShortfall,
+                  ),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
             if (request.reason.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -388,6 +409,14 @@ class _OvertimeHistoryScreenState extends State<OvertimeHistoryScreen> {
   }
 }
 
+/// How a request is split between the 8 h 30 min day and overtime.
+String _splitText({required int total, required int makesUp}) {
+  final all = Formatters.hoursMinutes(total / 60);
+  if (makesUp <= 0) return '$all overtime';
+  return '$all requested: ${Formatters.hoursMinutes(makesUp / 60)} makes up '
+      'short hours, ${Formatters.hoursMinutes((total - makesUp) / 60)} overtime';
+}
+
 class _OvertimeReminderNotice extends StatelessWidget {
   const _OvertimeReminderNotice();
 
@@ -403,9 +432,9 @@ class _OvertimeReminderNotice extends StatelessWidget {
         const SizedBox(width: 10),
         const Expanded(
           child: Text(
-            'Regular hours end in 10 minutes (5:30 PM) and you will be '
-            'checked out automatically. If your work continues, submit an '
-            'overtime request here with your start and end time.',
+            'Regular hours end at 5:30 PM. Check out with location on by '
+            '5:45 PM, or today is marked as a half day. If your work '
+            'continues, apply for overtime here before 5:45 PM.',
             style: TextStyle(
               color: AppColors.ink,
               fontSize: 13,
@@ -444,8 +473,8 @@ class _AutoCheckoutNotice extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     attendance?.checkOut != null
-                        ? 'You were checked out at ${TimeOfDay.fromDateTime(attendance!.checkOut!.toLocal()).format(context)}, the end of regular hours. ${attendance?.workingMinutes ?? 0} regular minutes were recorded. If you kept working, request overtime below.'
-                        : 'You are checked out automatically at 5:30 PM. Request overtime below for work after that.',
+                        ? 'You were checked out at ${TimeOfDay.fromDateTime(attendance!.checkOut!.toLocal()).format(context)}, the end of regular hours. ${attendance?.workingMinutes ?? 0} regular minutes were recorded. Time after that counts only as approved overtime.'
+                        : 'Your check-out is recorded at 5:30 PM. Time after that counts only as approved overtime.',
                     style: const TextStyle(color: AppColors.muted),
                   ),
                 ],
@@ -486,11 +515,6 @@ class _OvertimeRow extends StatelessWidget {
               style: const TextStyle(color: AppColors.muted),
             ),
           ),
-        if (entry.requestedMinutes > 0)
-          Padding(
-            padding: const EdgeInsets.only(top: 7),
-            child: Text('Planned overtime: ${entry.requestedMinutes} minutes'),
-          ),
         if (entry.remarks.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 7),
@@ -502,7 +526,17 @@ class _OvertimeRow extends StatelessWidget {
         if (entry.hours > 0)
           Padding(
             padding: const EdgeInsets.only(top: 7),
-            child: Text('Requested ${Formatters.hoursMinutes(entry.hours)}'),
+            child: Text(
+              entry.status.toUpperCase() == 'REJECTED' ||
+                      entry.netOvertimeMinutes == null
+                  ? 'Requested ${Formatters.hoursMinutes(entry.hours)}'
+                  : _splitText(
+                      total:
+                          entry.netOvertimeMinutes! +
+                          entry.overtimeUsedForShortfall,
+                      makesUp: entry.overtimeUsedForShortfall,
+                    ),
+            ),
           ),
       ],
     ),

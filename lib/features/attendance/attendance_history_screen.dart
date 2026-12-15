@@ -39,10 +39,7 @@ class _AttendanceHistoryScreenState extends State<AttendanceHistoryScreen> {
   Widget build(BuildContext context) {
     final data = AppScope.of(context).data;
     final records = _filter(data.attendance, DateTime.now());
-    final total = AttendanceCalc.totalApprovedOvertimeHours(
-      records,
-      data.overtime,
-    );
+    final total = AttendanceCalc.totalOvertimeHours(records);
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -218,10 +215,7 @@ class AttendanceRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final checkIn = record.checkIn;
     final checkOut = record.checkOut;
-    final overtime = AttendanceCalc.approvedOvertimeHours(
-      AppScope.of(context).data.overtime,
-      record.date,
-    );
+    final overtime = record.overtimeHours();
 
     return AppCard(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
@@ -260,6 +254,14 @@ class AttendanceRow extends StatelessWidget {
               ),
             ],
           ),
+          if (record.overtimeUsedForShortfall > 0) ...[
+            const SizedBox(height: 8),
+            Text(
+              '${Formatters.hoursMinutes(record.overtimeUsedForShortfall / 60)} '
+              'of approved overtime made up short hours',
+              style: const TextStyle(color: AppColors.muted, fontSize: 11.5),
+            ),
+          ],
         ],
       ),
     );

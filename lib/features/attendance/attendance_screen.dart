@@ -38,14 +38,8 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       start: month.start,
       end: month.end,
     );
-    final summary = AttendanceSummary.fromRecords(
-      monthRecords,
-      approvedOvertimeHours: AttendanceCalc.totalApprovedOvertimeHours(
-        monthRecords,
-        data.overtime,
-      ),
-    );
-    final overtime = AttendanceCalc.withOvertime(monthRecords, data.overtime);
+    final summary = AttendanceSummary.fromRecords(monthRecords);
+    final overtime = AttendanceCalc.withOvertime(monthRecords);
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -211,7 +205,6 @@ class OvertimePreview extends StatelessWidget {
     }
 
     final visible = records.take(_previewCount).toList();
-    final approved = AppScope.of(context).data.overtime;
 
     return AppCard(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -226,7 +219,7 @@ class OvertimePreview extends StatelessWidget {
                   Expanded(child: _OvertimeLine(record: visible[i])),
                   const SizedBox(width: 8),
                   Text(
-                    '+${Formatters.hoursMinutes(AttendanceCalc.approvedOvertimeHours(approved, visible[i].date))}',
+                    '+${Formatters.hoursMinutes(visible[i].overtimeHours())}',
                     style: const TextStyle(
                       color: AppColors.warning,
                       fontSize: 13,
@@ -275,6 +268,16 @@ class _OvertimeLine extends StatelessWidget {
             fontWeight: FontWeight.w500,
           ),
         ),
+        if (record.overtimeUsedForShortfall > 0)
+          Text(
+            '${Formatters.hoursMinutes(record.overtimeUsedForShortfall / 60)} '
+            'made up short hours',
+            style: const TextStyle(
+              color: AppColors.muted,
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
       ],
     );
   }

@@ -335,8 +335,8 @@ class PushNotificationService {
         id: _overtimeReminderId,
         title: 'Regular hours end soon',
         body:
-            'Regular hours end at 5:30 PM and you will be checked out '
-            'automatically. If work continues, request overtime afterwards.',
+            'Regular hours end at 5:30 PM. If work continues, apply for '
+            'overtime before 5:45 PM.',
         scheduledAt: overtimeAt,
         localShiftReminder: 'overtime',
       );
@@ -345,11 +345,11 @@ class PushNotificationService {
     if (checkoutAt.isAfter(now)) {
       await _scheduleShiftReminder(
         id: _checkoutReminderId,
-        title: 'Checked out at 5:30 PM',
+        title: 'Regular hours ended',
         body:
-            'Your attendance was checked out at the end of regular hours. '
-            'If you are still working, submit an overtime request with your '
-            'start and end time when you finish.',
+            'Check out with location on by 5:45 PM, or today is marked as a '
+            'half day. If you are still working, apply for overtime before '
+            '5:45 PM too.',
         scheduledAt: checkoutAt,
         localShiftReminder: 'checkout',
       );

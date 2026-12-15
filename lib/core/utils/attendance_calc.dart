@@ -66,34 +66,10 @@ abstract final class AttendanceCalc {
     return record.copyWith(status: status, checkOut: checkOut);
   }
 
-  /// Approved overtime hours for the calendar day of [day].
-  ///
-  /// Overtime is not derived from check-in/check-out: the server caps
-  /// check-out at 5:30 PM, so time-based overtime is always zero. Only
-  /// overtime requests an admin or manager approved count, matching the
-  /// admin panel.
-  static double approvedOvertimeHours(
-    List<OvertimeEntry> overtime,
-    DateTime day,
-  ) {
-    final key = _key(Formatters.dayOf(day));
-    var hours = 0.0;
-    for (final entry in overtime) {
-      if (entry.status.toUpperCase() != 'APPROVED') continue;
-      if (_key(Formatters.dayOf(entry.date)) != key) continue;
-      hours += entry.hours;
-    }
-    return hours;
-  }
-
-  /// Approved overtime hours across every day in [records].
-  static double totalApprovedOvertimeHours(
-    List<AttendanceRecord> records,
-    List<OvertimeEntry> overtime,
-  ) => records.fold<double>(
-    0,
-    (sum, record) => sum + approvedOvertimeHours(overtime, record.date),
-  );
+  /// Net overtime across [records]: approved overtime after each short day is
+  /// made up to 8 h 30 min.
+  static double totalOvertimeHours(List<AttendanceRecord> records) =>
+      records.fold<double>(0, (sum, record) => sum + record.overtimeHours());
 
   /// Records that fall inside the last [days] days, newest first.
   static List<AttendanceRecord> recent(
@@ -145,13 +121,11 @@ abstract final class AttendanceCalc {
     return filtered;
   }
 
-  /// Only days with approved overtime, newest first.
-  static List<AttendanceRecord> withOvertime(
-    List<AttendanceRecord> records,
-    List<OvertimeEntry> overtime,
-  ) {
+  /// Only days with approved overtime, newest first. Includes days where all
+  /// of it went into making up short hours.
+  static List<AttendanceRecord> withOvertime(List<AttendanceRecord> records) {
     return records
-        .where((r) => approvedOvertimeHours(overtime, r.date) > 0)
+        .where((r) => r.netOvertimeMinutes + r.overtimeUsedForShortfall > 0)
         .toList()
       ..sort((a, b) => b.date.compareTo(a.date));
   }
