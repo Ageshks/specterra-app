@@ -446,7 +446,7 @@ class _OvertimeReminderNotice extends StatelessWidget {
         const Expanded(
           child: Text(
             'Regular hours end at 5:30 PM. Check out with location on by '
-            '5:45 PM, or today is marked as a half day. If your work '
+            '5:45 PM, or you are checked out automatically. If your work '
             'continues, apply for overtime here before 5:45 PM instead, and '
             'check out when you finish.',
             style: TextStyle(

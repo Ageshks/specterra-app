@@ -366,8 +366,8 @@ class PushNotificationService {
         id: _checkoutReminderId,
         title: 'Regular hours ended',
         body:
-            'Check out with location on by 5:45 PM, or today is marked as a '
-            'half day. Still working? Apply for overtime before 5:45 PM '
+            'Check out with location on by 5:45 PM, or you are checked out '
+            'automatically. Still working? Apply for overtime before 5:45 PM '
             'instead, and check out when you finish.',
         scheduledAt: checkoutAt,
         localShiftReminder: 'checkout',
