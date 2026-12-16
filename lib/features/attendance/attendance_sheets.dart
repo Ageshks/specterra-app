@@ -452,6 +452,7 @@ class _CheckOutSheetState extends State<_CheckOutSheet> {
     final worked = widget.record.workedHours(now: widget.now);
     final expected = widget.record.expectedHours;
     final estimatedOvertime = (worked - expected).clamp(0.0, double.infinity);
+    final overtimeEndsAt = widget.record.overtimeEndsAt;
 
     return SheetShell(
       title: 'Check Out',
@@ -465,9 +466,13 @@ class _CheckOutSheetState extends State<_CheckOutSheet> {
           ),
           const SizedBox(height: 12),
         ],
-        const InfoCallout(
+        InfoCallout(
           icon: Icons.help_outline_rounded,
-          message: 'Are you sure you want to check out?',
+          message: overtimeEndsAt != null && overtimeEndsAt.isAfter(widget.now)
+              ? 'Your overtime is planned until '
+                    '${AttendanceTiming.clockLabel(AttendanceTiming.minutesOfDayIst(overtimeEndsAt))}. '
+                    'If you check out now, overtime counts only up to now.'
+              : 'Are you sure you want to check out?',
           tone: CalloutTone.warning,
         ),
         const SizedBox(height: 16),

@@ -24,7 +24,9 @@ class AttendanceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final busy = AppScope.of(context).data.busy;
+    final data = AppScope.of(context).data;
+    final busy = data.busy;
+    final overtime = overtimeOn(data.overtime, record.date);
 
     return AppCard(
       padding: EdgeInsets.zero,
@@ -53,10 +55,105 @@ class AttendanceCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 14),
                 _Metrics(record: record, now: now),
+                if (overtime != null) ...[
+                  const SizedBox(height: 12),
+                  _OvertimeSummary(entry: overtime),
+                ],
               ],
             ),
           ),
           _ActionBar(record: record, now: now, busy: busy),
+        ],
+      ),
+    );
+  }
+}
+
+/// The overtime request for [day]; a live request wins over a rejected one.
+OvertimeEntry? overtimeOn(List<OvertimeEntry> entries, DateTime day) {
+  OvertimeEntry? rejected;
+  for (final entry in entries) {
+    if (Formatters.dayOf(entry.date) != Formatters.dayOf(day)) continue;
+    if (entry.status.toUpperCase() != 'REJECTED') return entry;
+    rejected ??= entry;
+  }
+  return rejected;
+}
+
+/// Today's overtime: planned time, approval and how it is counted.
+class _OvertimeSummary extends StatelessWidget {
+  const _OvertimeSummary({required this.entry});
+
+  final OvertimeEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, color) = switch (entry.status.toUpperCase()) {
+      'APPROVED' => ('Approved', AppColors.success),
+      'REJECTED' => ('Rejected', AppColors.danger),
+      _ => ('Waiting for approval', AppColors.warning),
+    };
+    final rejected = entry.status.toUpperCase() == 'REJECTED';
+    final net = entry.netOvertimeMinutes;
+    final makesUp = entry.overtimeUsedForShortfall;
+    final detail = rejected
+        ? 'This time is not counted.'
+        : net == null
+        ? Formatters.hoursMinutes(entry.hours)
+        : makesUp == 0
+        ? '${Formatters.hoursMinutes(net / 60)} overtime'
+        : '${Formatters.hoursMinutes(net / 60)} overtime, '
+              '${Formatters.hoursMinutes(makesUp / 60)} makes up short hours';
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(11),
+      decoration: BoxDecoration(
+        color: AppColors.backgroundAlt,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.more_time_rounded,
+                size: 17,
+                color: AppColors.warning,
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  entry.endLabel.isEmpty
+                      ? 'Overtime'
+                      : 'Overtime 5:30 PM – ${entry.endLabel}',
+                  style: const TextStyle(
+                    color: AppColors.ink,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            detail,
+            style: const TextStyle(
+              color: AppColors.muted,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
         ],
       ),
     );
@@ -78,7 +175,6 @@ class _Metrics extends StatelessWidget {
       return _Row(
         children: [
           _Metric(label: 'Current Time', value: Formatters.time(now)),
-          const _MetricDivider(),
           _Metric(label: 'Shift Starts', value: _shiftStartLabel),
         ],
       );
@@ -88,7 +184,6 @@ class _Metrics extends StatelessWidget {
       return _Row(
         children: [
           _Metric(label: 'Check-in Time', value: Formatters.time(checkIn)),
-          const _MetricDivider(),
           _Metric(
             label: 'Working Duration',
             value: Formatters.hoursMinutes(record.workedHours(now: now)),
@@ -100,23 +195,30 @@ class _Metrics extends StatelessWidget {
 
     final total = record.workedHours();
     final overtime = record.overtimeHours();
-    return _Row(
+    // Two rows: four figures side by side do not fit on a phone.
+    return Column(
       children: [
-        _Metric(label: 'Check-in', value: Formatters.time(checkIn)),
-        const _MetricDivider(),
-        _Metric(label: 'Check-out', value: Formatters.time(checkOut)),
-        const _MetricDivider(),
-        _Metric(
-          label: 'Total Hours',
-          value: Formatters.hoursMinutes(total),
-          highlight: true,
+        _Row(
+          children: [
+            _Metric(label: 'Check-in', value: Formatters.time(checkIn)),
+            _Metric(label: 'Check-out', value: Formatters.time(checkOut)),
+          ],
         ),
-        const _MetricDivider(),
-        _Metric(
-          label: 'Overtime',
-          value: Formatters.hoursMinutes(overtime),
-          highlight: overtime > 0,
-          highlightColor: AppColors.warning,
+        const SizedBox(height: 12),
+        _Row(
+          children: [
+            _Metric(
+              label: 'Total Hours',
+              value: Formatters.hoursMinutes(total),
+              highlight: true,
+            ),
+            _Metric(
+              label: 'Overtime',
+              value: Formatters.hoursMinutes(overtime),
+              highlight: overtime > 0,
+              highlightColor: AppColors.warning,
+            ),
+          ],
         ),
       ],
     );

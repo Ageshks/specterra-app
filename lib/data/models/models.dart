@@ -1277,6 +1277,8 @@ class AttendanceRecord {
     this.isAutoCheckedOut = false,
     this.netOvertimeMinutes = 0,
     this.overtimeUsedForShortfall = 0,
+    this.overtimeEndsAt,
+    this.checkOutBy,
   });
 
   /// A blank "not checked in" record for [date].
@@ -1292,7 +1294,9 @@ class AttendanceRecord {
       workingMinutes = null,
       isAutoCheckedOut = false,
       netOvertimeMinutes = 0,
-      overtimeUsedForShortfall = 0;
+      overtimeUsedForShortfall = 0,
+      overtimeEndsAt = null,
+      checkOutBy = null;
 
   final String id;
   final DateTime date;
@@ -1310,6 +1314,12 @@ class AttendanceRecord {
 
   /// Approved overtime that made up the hours missing from the day.
   final int overtimeUsedForShortfall;
+
+  /// While checked in: planned end of today's requested or approved overtime.
+  final DateTime? overtimeEndsAt;
+
+  /// While checked in: last minute to check out before the server does it.
+  final DateTime? checkOutBy;
 
   bool get isCheckedIn => checkIn != null;
   bool get isCheckedOut => checkOut != null;
@@ -1344,6 +1354,8 @@ class AttendanceRecord {
       isAutoCheckedOut: isAutoCheckedOut,
       netOvertimeMinutes: netOvertimeMinutes,
       overtimeUsedForShortfall: overtimeUsedForShortfall,
+      overtimeEndsAt: overtimeEndsAt,
+      checkOutBy: checkOutBy,
     );
   }
 
@@ -1434,11 +1446,15 @@ class AttendanceRecord {
       netOvertimeMinutes: int.tryParse(pick(['netOvertimeMinutes'])) ?? 0,
       overtimeUsedForShortfall:
           int.tryParse(pick(['overtimeUsedForShortfall'])) ?? 0,
+      overtimeEndsAt: pickTime(['overtimeEndsAt']),
+      checkOutBy: pickTime(['checkOutBy']),
       isAutoCheckedOut:
+          json['checkOutLocationSource'] == 'LAST_KNOWN' ||
           json['isAutoCheckedOut'] == true ||
           json['autoCheckedOut'] == true ||
           json['autoCheckout'] == true ||
           (checkOut != null &&
+              json['checkOutLocationSource'] != 'DEVICE' &&
               AttendanceTiming.minutesOfDayIst(checkOut) ==
                   AttendanceTiming.workdayEndMinutes &&
               checkOut.toUtc().second == 0),

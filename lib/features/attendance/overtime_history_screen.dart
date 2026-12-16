@@ -222,8 +222,16 @@ class _OvertimeHistoryScreenState extends State<OvertimeHistoryScreen> {
       ).showSnackBar(SnackBar(content: Text(message)));
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Overtime request submitted.')),
+        const SnackBar(
+          content: Text(
+            'Overtime request submitted. Stay checked in and check out when '
+            'you finish.',
+          ),
+        ),
       );
+      // Moves the check-out reminder to the end of the overtime.
+      await AppScope.read(context).refresh();
+      if (!mounted) return;
     }
     await _load();
   }
@@ -299,14 +307,19 @@ class _OvertimeHistoryScreenState extends State<OvertimeHistoryScreen> {
   static int _minutes(TimeOfDay time) => time.hour * 60 + time.minute;
 
   /// What the server told us about a request that already exists.
-  static String _requestText(OvertimeEntry request) {
+  String _requestText(OvertimeEntry request) {
+    final by = _todayAttendance?.checkOutBy;
+    final checkOut = by == null
+        ? ''
+        : ' Check out with location on when you finish, by '
+              '${AttendanceTiming.clockLabel(AttendanceTiming.minutesOfDayIst(by))}.';
     final until = request.endLabel.isEmpty ? '' : ' until ${request.endLabel}';
     return switch (request.status.toUpperCase()) {
       'APPROVED' =>
-        'Your overtime is approved. You can work from 5:30 PM$until.',
+        'Your overtime is approved. You can work from 5:30 PM$until.$checkOut',
       'PENDING' =>
         'Your request to work from 5:30 PM$until is waiting for approval. '
-            'Time after 5:30 PM counts only once it is approved.',
+            'Time after 5:30 PM counts only once it is approved.$checkOut',
       _ => 'Your overtime request was not approved.',
     };
   }
@@ -434,7 +447,8 @@ class _OvertimeReminderNotice extends StatelessWidget {
           child: Text(
             'Regular hours end at 5:30 PM. Check out with location on by '
             '5:45 PM, or today is marked as a half day. If your work '
-            'continues, apply for overtime here before 5:45 PM.',
+            'continues, apply for overtime here before 5:45 PM instead, and '
+            'check out when you finish.',
             style: TextStyle(
               color: AppColors.ink,
               fontSize: 13,
@@ -473,8 +487,8 @@ class _AutoCheckoutNotice extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     attendance?.checkOut != null
-                        ? 'You were checked out at ${TimeOfDay.fromDateTime(attendance!.checkOut!.toLocal()).format(context)}, the end of regular hours. ${attendance?.workingMinutes ?? 0} regular minutes were recorded. Time after that counts only as approved overtime.'
-                        : 'Your check-out is recorded at 5:30 PM. Time after that counts only as approved overtime.',
+                        ? 'You were checked out at ${TimeOfDay.fromDateTime(attendance!.checkOut!.toLocal()).format(context)} because no check-out was received in time. ${attendance?.workingMinutes ?? 0} regular minutes were recorded. Time after that counts only as approved overtime.'
+                        : 'You did not check out in time, so it was recorded for you.',
                     style: const TextStyle(color: AppColors.muted),
                   ),
                 ],

@@ -48,4 +48,35 @@ void main() {
     expect(entry.overtimeUsedForShortfall, 60);
     expect(entry.netOvertimeMinutes, 90);
   });
+
+  test('reads when to check out, and tells automatic check-outs apart', () {
+    AttendanceRecord parse(Map<String, dynamic> extra) =>
+        AttendanceRecord.fromJson({
+          'id': 'a-1',
+          'date': '2026-12-16T00:00:00.000Z',
+          'status': 'PRESENT',
+          'checkInTime': '2026-12-16T03:30:00.000Z',
+          ...extra,
+        });
+    final open = parse({
+      'overtimeEndsAt': '2026-12-16T14:00:00.000Z',
+      'checkOutBy': '2026-12-16T14:15:00.000Z',
+    });
+    expect(open.overtimeEndsAt, DateTime.utc(2026, 12, 16, 14));
+    expect(open.copyWith().checkOutBy, DateTime.utc(2026, 12, 16, 14, 15));
+
+    const regularEnd = '2026-12-16T12:00:00.000Z';
+    expect(
+      parse({'checkOutTime': regularEnd, 'checkOutLocationSource': 'DEVICE'})
+          .isAutoCheckedOut,
+      isFalse,
+    );
+    expect(
+      parse({
+        'checkOutTime': '2026-12-16T14:00:00.000Z',
+        'checkOutLocationSource': 'LAST_KNOWN',
+      }).isAutoCheckedOut,
+      isTrue,
+    );
+  });
 }

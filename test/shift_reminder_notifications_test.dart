@@ -72,7 +72,11 @@ class _FakeLocalNotifications extends Fake
   }
 }
 
-AttendanceRecord _attendance({required DateTime checkIn, DateTime? checkOut}) =>
+AttendanceRecord _attendance({
+  required DateTime checkIn,
+  DateTime? checkOut,
+  DateTime? overtimeEndsAt,
+}) =>
     AttendanceRecord(
       id: 'attendance-1',
       date: DateTime(checkIn.year, checkIn.month, checkIn.day),
@@ -81,6 +85,8 @@ AttendanceRecord _attendance({required DateTime checkIn, DateTime? checkOut}) =>
           : AttendanceStatus.checkedOut,
       checkIn: checkIn,
       checkOut: checkOut,
+      overtimeEndsAt: overtimeEndsAt,
+      checkOutBy: overtimeEndsAt?.add(const Duration(minutes: 15)),
     );
 
 /// 09:05 IST tomorrow, so the 17:20/17:30 reminders are always in the future.
@@ -159,5 +165,21 @@ void main() {
     await service.scheduleShiftReminders(_attendance(checkIn: checkIn));
 
     expect(localNotifications.scheduled, hasLength(2));
+  });
+
+  test('with overtime, reminds to check out when it ends', () async {
+    final checkIn = _tomorrowCheckIn();
+    final endsAt = AttendanceTiming.atIstMinutes(checkIn, 19 * 60 + 30);
+
+    await service.scheduleShiftReminders(
+      _attendance(checkIn: checkIn, overtimeEndsAt: endsAt),
+    );
+
+    final reminder = localNotifications.scheduled.single;
+    expect(reminder.title, 'Overtime ended');
+    expect(
+      reminder.scheduledAt.millisecondsSinceEpoch,
+      endsAt.millisecondsSinceEpoch,
+    );
   });
 }

@@ -330,13 +330,32 @@ class PushNotificationService {
     final now = DateTime.now();
     final checkoutAt = AttendanceTiming.workdayEndOn(checkIn);
     final overtimeAt = checkoutAt.subtract(const Duration(minutes: 10));
+
+    // With overtime they check out when it ends, not at 5:30 PM.
+    final overtimeEndsAt = record.overtimeEndsAt;
+    if (overtimeEndsAt != null) {
+      if (overtimeEndsAt.isAfter(now)) {
+        final by = record.checkOutBy;
+        await _scheduleShiftReminder(
+          id: _checkoutReminderId,
+          title: 'Overtime ended',
+          body: by == null
+              ? 'Check out with location on now.'
+              : 'Check out with location on by '
+                    '${AttendanceTiming.clockLabel(AttendanceTiming.minutesOfDayIst(by))}.',
+          scheduledAt: overtimeEndsAt,
+          localShiftReminder: 'checkout',
+        );
+      }
+      return;
+    }
     if (overtimeAt.isAfter(now)) {
       await _scheduleShiftReminder(
         id: _overtimeReminderId,
         title: 'Regular hours end soon',
         body:
             'Regular hours end at 5:30 PM. If work continues, apply for '
-            'overtime before 5:45 PM.',
+            'overtime before 5:45 PM and stay checked in.',
         scheduledAt: overtimeAt,
         localShiftReminder: 'overtime',
       );
@@ -348,8 +367,8 @@ class PushNotificationService {
         title: 'Regular hours ended',
         body:
             'Check out with location on by 5:45 PM, or today is marked as a '
-            'half day. If you are still working, apply for overtime before '
-            '5:45 PM too.',
+            'half day. Still working? Apply for overtime before 5:45 PM '
+            'instead, and check out when you finish.',
         scheduledAt: checkoutAt,
         localShiftReminder: 'checkout',
       );
