@@ -74,6 +74,28 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
   }
 
   Future<void> _advance(OfficeTask task) async {
+    // "Mark complete" takes the place of "Start task", so a double tap would
+    // otherwise finish the task; completing also cannot be undone.
+    if (task.nextStatus == 'COMPLETED') {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Mark as complete?'),
+          content: Text('"${task.title}" is finished. This cannot be undone.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Not yet'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Yes, complete'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
     setState(() => _updating.add(task.id));
     final result = await AppScope.read(context).repository.advanceOfficeTask(
       task,
