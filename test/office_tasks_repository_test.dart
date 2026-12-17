@@ -26,6 +26,12 @@ void main() {
                     'title': 'Prepare inventory report',
                     'status': 'STARTED',
                     'description': 'Count parts',
+                    'assigneeId': 'user-2',
+                    'assignee': {
+                      'id': 'user-2',
+                      'firstName': 'Asha',
+                      'lastName': 'K',
+                    },
                     'dueDate': '2026-12-10T00:00:00.000Z',
                     'createdBy': {'firstName': 'Ravi', 'lastName': 'Manager'},
                   },
@@ -59,6 +65,8 @@ void main() {
 
     expect(tasks, hasLength(1));
     expect(tasks.single.createdBy, 'Ravi Manager');
+    expect(tasks.single.assigneeId, 'user-2');
+    expect(tasks.single.assigneeName, 'Asha K');
     expect(tasks.single.nextStatus, 'IN_PROGRESS');
     final result = await repository.advanceOfficeTask(tasks.single);
 

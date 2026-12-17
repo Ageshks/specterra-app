@@ -1826,6 +1826,8 @@ class OfficeTask {
     required this.title,
     required this.status,
     required this.createdBy,
+    this.assigneeId = '',
+    this.assigneeName = '',
     this.description,
     this.dueDate,
     this.completedAt,
@@ -1835,6 +1837,10 @@ class OfficeTask {
   final String title;
   final String status;
   final String createdBy;
+
+  /// User id and name of the person who has to do the task.
+  final String assigneeId;
+  final String assigneeName;
   final String? description;
   final DateTime? dueDate;
   final DateTime? completedAt;
@@ -1846,19 +1852,24 @@ class OfficeTask {
   };
 
   factory OfficeTask.fromJson(Map<String, dynamic> json) {
-    final creator = json['createdBy'] is Map
-        ? Map<String, dynamic>.from(json['createdBy'] as Map)
-        : const <String, dynamic>{};
-    final creatorName = [
-      creator['firstName']?.toString() ?? '',
-      creator['lastName']?.toString() ?? '',
-    ].where((part) => part.trim().isNotEmpty).join(' ');
+    final creator = json['createdBy'];
+    final assignee = json['assignee'];
+    String nameOf(dynamic person) => person is! Map
+        ? ''
+        : [
+            person['firstName']?.toString() ?? '',
+            person['lastName']?.toString() ?? '',
+          ].where((part) => part.trim().isNotEmpty).join(' ');
 
     return OfficeTask(
       id: json['id']?.toString() ?? '',
       title: json['title']?.toString() ?? '',
       status: json['status']?.toString() ?? 'STARTED',
-      createdBy: creatorName,
+      createdBy: nameOf(creator),
+      assigneeId:
+          json['assigneeId']?.toString() ??
+          (assignee is Map ? assignee['id']?.toString() ?? '' : ''),
+      assigneeName: nameOf(assignee),
       description: json['description']?.toString(),
       dueDate: DateTime.tryParse(json['dueDate']?.toString() ?? ''),
       completedAt: DateTime.tryParse(json['completedAt']?.toString() ?? ''),

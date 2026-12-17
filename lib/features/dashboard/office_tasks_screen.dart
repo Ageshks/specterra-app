@@ -9,6 +9,9 @@ import '../../state/app_controller.dart';
 import '../../widgets/common_widgets.dart';
 import '../../widgets/feedback_views.dart';
 
+/// Bumped when a push about office work arrives, so an open list reloads.
+final ValueNotifier<int> officeTasksChanged = ValueNotifier<int>(0);
+
 class OfficeTasksScreen extends StatefulWidget {
   const OfficeTasksScreen({super.key});
 
@@ -25,7 +28,27 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
   @override
   void initState() {
     super.initState();
+    officeTasksChanged.addListener(_reloadQuietly);
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  @override
+  void dispose() {
+    officeTasksChanged.removeListener(_reloadQuietly);
+    super.dispose();
+  }
+
+  /// Reloads without hiding the list; on failure the current list stays.
+  Future<void> _reloadQuietly() async {
+    try {
+      final tasks = await AppScope.read(context).repository.fetchOfficeTasks();
+      if (!mounted) return;
+      setState(() {
+        _tasks = tasks;
+        _error = null;
+        _loading = false;
+      });
+    } on Object catch (_) {}
   }
 
   Future<void> _load() async {
@@ -62,6 +85,8 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text(message)));
+        // Someone else may have moved the task on: show where it stands now.
+        await _reloadQuietly();
       case Success<OfficeTask>(:final value):
         setState(() {
           _tasks = _tasks
@@ -73,6 +98,8 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Managers see the whole company's tasks, so each one names its owner.
+    final showAssignee = AppScope.read(context).repository.isManager;
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -106,12 +133,14 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
             : _tasks.isEmpty
             ? ListView(
                 padding: const EdgeInsets.all(AppTheme.gutter),
-                children: const [
-                  SizedBox(height: 80),
+                children: [
+                  const SizedBox(height: 80),
                   EmptyState(
                     icon: Icons.assignment_outlined,
                     title: 'No office work assigned',
-                    message: 'New tasks assigned to you will appear here.',
+                    message: showAssignee
+                        ? 'Tasks assigned to you or your staff will appear here.'
+                        : 'New tasks assigned to you will appear here.',
                   ),
                 ],
               )
@@ -142,6 +171,16 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
                           const SizedBox(height: 8),
                           Text(task.description!),
                         ],
+                        if (showAssignee && task.assigneeName.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            'Assigned to ${task.assigneeName}',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
                         if (task.dueDate != null ||
                             task.createdBy.isNotEmpty) ...[
                           const SizedBox(height: 10),
@@ -155,6 +194,17 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
                             style: const TextStyle(
                               color: AppColors.muted,
                               fontSize: 12,
+                            ),
+                          ),
+                        ],
+                        if (task.completedAt case final completed?) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            'Completed ${Formatters.dayMonthYear(Formatters.inIndia(completed))}',
+                            style: const TextStyle(
+                              color: AppColors.success,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ],
@@ -203,7 +253,7 @@ class _TaskStatusBadge extends StatelessWidget {
     final (label, color) = switch (status) {
       'IN_PROGRESS' => ('In progress', AppColors.warning),
       'COMPLETED' => ('Completed', AppColors.success),
-      _ => ('Started', AppColors.info),
+      _ => ('Not started', AppColors.info),
     };
     return DecoratedBox(
       decoration: BoxDecoration(

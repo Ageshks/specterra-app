@@ -10,6 +10,7 @@ import 'core/theme/app_theme.dart';
 import 'core/notifications/push_notification_service.dart';
 import 'features/attendance/attendance_screen.dart';
 import 'features/attendance/overtime_history_screen.dart';
+import 'features/dashboard/office_tasks_screen.dart';
 import 'features/splash/splash_screen.dart';
 import 'state/app_controller.dart';
 import 'core/attendance_location_reporter.dart';
@@ -179,6 +180,9 @@ class _StaffAppState extends State<StaffApp> {
   /// work or office work, the lists that changed.
   Future<void> _onForegroundNotification(Map<String, dynamic> data) async {
     if (!_controller.data.isSignedIn) return;
+    if ((data['type']?.toString().toUpperCase() ?? '').startsWith('OFFICE_TASK')) {
+      officeTasksChanged.value++;
+    }
     await _controller.repository.fetchNotifications();
     await _controller.refresh();
     // "Confirm your check-out" (5:30 PM): make sure the latest location is on
