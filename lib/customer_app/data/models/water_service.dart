@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'service_category.dart';
+
 /// A service offering that a customer can book.
 @immutable
 class WaterService {
@@ -10,7 +12,10 @@ class WaterService {
     required this.icon,
     required this.price,
     required this.durationMinutes,
-    required this.category,
+    this.categoryId = '',
+    this.categoryName = '',
+    this.mainCategoryId = '',
+    this.mainCategoryName = '',
     this.imageUrl,
     this.isActive = true,
     this.isPopular = false,
@@ -24,7 +29,13 @@ class WaterService {
   final String? imageUrl;
   final int price;
   final int durationMinutes;
-  final ServiceCategory category;
+
+  /// The subcategory the service is filed under, and its main category. Both
+  /// are the same when a service sits directly on a main category.
+  final String categoryId;
+  final String categoryName;
+  final String mainCategoryId;
+  final String mainCategoryName;
   final bool isActive;
   final bool isPopular;
   final List<String> includes;
@@ -72,28 +83,12 @@ class WaterService {
       return fallback;
     }
 
-    String normalise(String value) =>
-        value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-
-    final rawCategory = json['category'] ?? json['type'] ?? json['slug'] ?? json['categoryName'];
-    String rawCategoryName;
-    if (rawCategory is Map) {
-      rawCategoryName = (rawCategory['name'] ?? rawCategory['title'] ?? rawCategory['label'] ?? '').toString();
-    } else {
-      rawCategoryName = rawCategory?.toString() ?? '';
-    }
-
-    ServiceCategory category = ServiceCategory.roService;
-    final token = normalise(rawCategoryName);
-    for (final c in ServiceCategory.values) {
-      if (token.isEmpty) break;
-      if (token.contains(normalise(c.name)) ||
-          token == normalise(c.label) ||
-          (normalise(c.label).contains(token) && token.isNotEmpty)) {
-        category = c;
-        break;
-      }
-    }
+    final rawCategory = json['category'];
+    final category = rawCategory is Map ? rawCategory : const {};
+    final parent = category['parent'] is Map ? category['parent'] as Map : category;
+    final categoryId = (category['id'] ?? json['categoryId'] ?? '').toString();
+    final categoryName = (category['name'] ?? '').toString();
+    final name = pick(['name', 'title', 'serviceName'], 'Service');
 
     final rawIncludes = json['includes'] ?? json['features'];
     final includes = rawIncludes is List
@@ -105,37 +100,19 @@ class WaterService {
 
     return WaterService(
       id: pick(['id', '_id', 'serviceId', 'slug'], 'svc_unknown'),
-      name: pick(['name', 'title', 'serviceName'], 'Service'),
+      name: name,
       description: pick(['description', 'details', 'summary']),
-      icon: _iconFor(category),
+      icon: serviceIconFor('$name $categoryName'),
       imageUrl: imageUrl,
       price: pickInt(['basePrice', 'base_price', 'price', 'amount', 'cost', 'rate']),
       durationMinutes: pickInt(['estimatedDuration', 'estimated_duration', 'durationMinutes', 'duration', 'durationMin'], 60),
-      category: category,
+      categoryId: categoryId,
+      categoryName: categoryName,
+      mainCategoryId: (parent['id'] ?? categoryId).toString(),
+      mainCategoryName: (parent['name'] ?? categoryName).toString(),
       isActive: json['isActive'] == null ? true : json['isActive'] == true,
       isPopular: json['isPopular'] == true || json['popular'] == true,
       includes: includes,
     );
   }
-
-  static IconData _iconFor(ServiceCategory category) => switch (category) {
-        ServiceCategory.treatmentPlant => Icons.water_damage_outlined,
-        ServiceCategory.roService => Icons.filter_alt_outlined,
-        ServiceCategory.filters => Icons.layers_outlined,
-        ServiceCategory.softener => Icons.opacity_outlined,
-        ServiceCategory.uvSystem => Icons.light_mode_outlined,
-        ServiceCategory.amc => Icons.workspace_premium_outlined,
-      };
-}
-
-enum ServiceCategory {
-  treatmentPlant('Treatment Plant'),
-  roService('RO Service'),
-  filters('Filters'),
-  softener('Softener'),
-  uvSystem('UV System'),
-  amc('AMC Plans');
-
-  const ServiceCategory(this.label);
-  final String label;
 }

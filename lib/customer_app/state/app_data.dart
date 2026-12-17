@@ -1,5 +1,6 @@
 import '../data/models/booking.dart';
 import '../data/models/customer.dart';
+import '../data/models/service_category.dart';
 import '../data/models/supporting_models.dart';
 import '../data/models/water_service.dart';
 import '../data/specterra_repository.dart';
@@ -12,6 +13,7 @@ class AppData {
   const AppData({
     this.customer,
     this.services = const <WaterService>[],
+    this.categories = const <ServiceCategory>[],
     this.bookings = const <Booking>[],
     this.notifications = const <AppNotification>[],
     this.reports = const <WaterReport>[],
@@ -23,6 +25,7 @@ class AppData {
 
   final Customer? customer;
   final List<WaterService> services;
+  final List<ServiceCategory> categories;
   final List<Booking> bookings;
   final List<AppNotification> notifications;
   final List<WaterReport> reports;
@@ -30,6 +33,10 @@ class AppData {
   final List<ServiceAddress> addresses;
   final bool isLoadingData;
   final String? dataError;
+
+  /// Categories a customer can book from; empty ones are left out.
+  List<ServiceCategory> get bookableCategories =>
+      categories.where((category) => category.serviceCount > 0).toList();
 
   int get unreadNotificationCount =>
       notifications.where((n) => !n.isRead).length;
@@ -46,6 +53,7 @@ class AppData {
   AppData copyWith({
     Customer? customer,
     List<WaterService>? services,
+    List<ServiceCategory>? categories,
     List<Booking>? bookings,
     List<AppNotification>? notifications,
     List<WaterReport>? reports,
@@ -59,6 +67,7 @@ class AppData {
     return AppData(
       customer: clearCustomer ? null : (customer ?? this.customer),
       services: services ?? this.services,
+      categories: categories ?? this.categories,
       bookings: bookings ?? this.bookings,
       notifications: notifications ?? this.notifications,
       reports: reports ?? this.reports,

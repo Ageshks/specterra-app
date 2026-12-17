@@ -7,6 +7,7 @@ import 'models/booking.dart';
 import 'models/customer.dart';
 import 'models/product.dart';
 import 'models/supporting_models.dart';
+import 'models/service_category.dart';
 import 'models/water_service.dart';
 
 class ServiceReportPhoto {
@@ -252,6 +253,24 @@ class SpecterraRepository {
     String? sortBy,
     String? sortOrder,
   }) async {
+    if (page == null && limit == null) {
+      // The server returns at most 100 rows a page; the catalogue needs all.
+      const pageSize = 100;
+      final all = <WaterService>[];
+      for (var next = 1; ; next++) {
+        final rows = await fetchServices(
+          page: next,
+          limit: pageSize,
+          search: search,
+          categoryId: categoryId,
+          isActive: isActive,
+          sortBy: sortBy,
+          sortOrder: sortOrder,
+        );
+        all.addAll(rows);
+        if (rows.length < pageSize) return all;
+      }
+    }
     final query = <String, String>{};
     if (page != null) query['page'] = page.toString();
     if (limit != null) query['limit'] = limit.toString();
@@ -291,6 +310,18 @@ class SpecterraRepository {
       throw const DataFailure(
         'Could not load services. Check your connection and try again.',
       );
+    }
+  }
+
+  /// Main categories with their subcategories, for browsing the catalogue.
+  Future<List<ServiceCategory>> fetchCategories() async {
+    try {
+      final raw = await _api.get('/service-categories/tree');
+      return _asList(raw).map(ServiceCategory.fromJson).toList();
+    } on ApiException catch (error) {
+      throw DataFailure(error.message);
+    } catch (_) {
+      throw const DataFailure('Could not load service categories.');
     }
   }
 

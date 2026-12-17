@@ -8,6 +8,7 @@ import '../../core/session_store.dart';
 import '../data/auth_service.dart';
 import '../data/models/booking.dart';
 import '../data/models/customer.dart';
+import '../data/models/service_category.dart';
 import '../data/models/supporting_models.dart';
 import '../data/models/water_service.dart';
 import '../data/specterra_repository.dart';
@@ -245,6 +246,7 @@ class AppController extends ChangeNotifier {
     // Each fetch already returns safe fallbacks on error.
     Customer? customer = _data.customer;
     List<WaterService> services = _data.services;
+    List<ServiceCategory> categories = _data.categories;
     List<Booking> bookings = _data.bookings;
     List<AppNotification> notifications = _data.notifications;
     List<WaterReport> reports = _data.reports;
@@ -274,6 +276,9 @@ class AppController extends ChangeNotifier {
           : 'We could not load services. Please try again.';
     }
     try {
+      categories = await repository.fetchCategories();
+    } catch (_) {}
+    try {
       bookings = await repository.fetchBookings();
     } catch (_) {}
     try {
@@ -292,6 +297,7 @@ class AppController extends ChangeNotifier {
       customer: customer,
       clearCustomer: customer == null,
       services: services,
+      categories: categories,
       bookings: bookings,
       notifications: notifications,
       reports: reports,

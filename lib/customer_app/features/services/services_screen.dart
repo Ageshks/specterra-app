@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
+import '../../data/models/service_category.dart';
 import '../../data/models/water_service.dart';
 import '../../state/app_state.dart';
 import '../../widgets/common_widgets.dart';
@@ -23,7 +24,7 @@ class ServicesScreen extends StatefulWidget {
 class _ServicesScreenState extends State<ServicesScreen> {
   final _searchController = TextEditingController();
   String _query = '';
-  ServiceCategory? _category;
+  String? _categoryId;
 
   @override
   void dispose() {
@@ -35,11 +36,13 @@ class _ServicesScreenState extends State<ServicesScreen> {
     final query = _query.trim().toLowerCase();
     return services.where((service) {
       final matchesCategory =
-          _category == null || service.category == _category;
+          _categoryId == null || service.mainCategoryId == _categoryId;
       final matchesQuery =
           query.isEmpty ||
           service.name.toLowerCase().contains(query) ||
-          service.description.toLowerCase().contains(query);
+          service.description.toLowerCase().contains(query) ||
+          service.categoryName.toLowerCase().contains(query) ||
+          service.mainCategoryName.toLowerCase().contains(query);
       return matchesCategory && matchesQuery;
     }).toList();
   }
@@ -49,7 +52,7 @@ class _ServicesScreenState extends State<ServicesScreen> {
     final controller = CustomerScope.of(context);
     final data = controller.data;
     final services = _filter(data.services);
-    final categories = ServiceCategory.values;
+    final List<ServiceCategory> categories = data.bookableCategories;
     // Guests browse without a bearer token; signed-in users always have one.
     final isGuest = !controller.repository.api.hasToken;
 
@@ -108,14 +111,13 @@ class _ServicesScreenState extends State<ServicesScreen> {
               ),
             ),
           ),
-          if (data.services.isNotEmpty)
+          if (categories.isNotEmpty)
             FilterPillRow(
-              labels: <String>['All', ...categories.map((c) => c.label)],
-              selectedIndex: _category == null
-                  ? 0
-                  : categories.indexOf(_category!) + 1,
+              labels: <String>['All', ...categories.map((c) => c.name)],
+              selectedIndex:
+                  categories.indexWhere((c) => c.id == _categoryId) + 1,
               onSelected: (index) => setState(() {
-                _category = index == 0 ? null : categories[index - 1];
+                _categoryId = index == 0 ? null : categories[index - 1].id;
               }),
             ),
           const SizedBox(height: 8),
@@ -149,7 +151,7 @@ class _ServicesScreenState extends State<ServicesScreen> {
           _searchController.clear();
           setState(() {
             _query = '';
-            _category = null;
+            _categoryId = null;
           });
         },
       );

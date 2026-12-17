@@ -547,7 +547,11 @@ class _ServiceStep extends StatelessWidget {
         final service = services[index];
         return ServiceTile(
           title: service.name,
-          subtitle: '${service.durationLabel} • ${service.priceLabel}',
+          subtitle: [
+            if (service.categoryName.isNotEmpty) service.categoryName,
+            service.durationLabel,
+            service.priceLabel,
+          ].join(' • '),
           icon: service.icon,
           selected: service.id == selectedId,
           trailing: service.id == selectedId

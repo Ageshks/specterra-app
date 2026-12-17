@@ -12,6 +12,7 @@ import '../auth/login_screen.dart';
 import '../booking/booking_screen.dart';
 import '../notifications/notifications_screen.dart';
 import '../tracking/guest_tracking_lookup_screen.dart';
+import 'category_grid_section.dart';
 import 'home_sections.dart';
 import 'shell_scope.dart';
 
@@ -101,12 +102,14 @@ class HomeScreen extends StatelessWidget {
     final sections = guestMode
         ? <Widget>[
             const _GuestBookingCta(),
+            const CategoryGridSection(),
             const PopularServicesSection(),
             const _GuestPerksSection(),
           ]
         : <Widget>[
             const SizedBox(height: 4),
             QuickActionsSection(activeBookingId: activeBooking?.id),
+            const CategoryGridSection(),
             NextVisitSection(activeBookingId: activeBooking?.id),
             const ReportSection(),
             const PopularServicesSection(),

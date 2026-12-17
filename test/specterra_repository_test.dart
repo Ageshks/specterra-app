@@ -182,7 +182,6 @@ void main() {
       icon: Icons.water_drop_outlined,
       price: 2600,
       durationMinutes: 60,
-      category: ServiceCategory.roService,
     );
 
     test(
