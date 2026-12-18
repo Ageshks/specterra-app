@@ -328,10 +328,18 @@ class PushNotificationService {
     if (checkIn == null || record.checkOut != null) return;
 
     final now = DateTime.now();
-    final checkoutAt = AttendanceTiming.workdayEndOn(checkIn);
+    final shiftStart = record.shiftStartMinutes;
+    final checkoutAt = AttendanceTiming.workdayEndOn(checkIn, shiftStart);
+    final endLabel = AttendanceTiming.clockLabel(
+      AttendanceTiming.minutesOfDayIst(checkoutAt),
+    );
+    final byLabel = AttendanceTiming.clockLabel(
+      AttendanceTiming.minutesOfDayIst(checkoutAt) +
+          AttendanceTiming.checkOutGraceMinutes,
+    );
     final overtimeAt = checkoutAt.subtract(const Duration(minutes: 10));
 
-    // With overtime they check out when it ends, not at 5:30 PM.
+    // With overtime they check out when it ends, not when regular hours end.
     final overtimeEndsAt = record.overtimeEndsAt;
     if (overtimeEndsAt != null) {
       if (overtimeEndsAt.isAfter(now)) {
@@ -354,8 +362,8 @@ class PushNotificationService {
         id: _overtimeReminderId,
         title: 'Regular hours end soon',
         body:
-            'Regular hours end at 5:30 PM. If work continues, apply for '
-            'overtime before 5:45 PM and stay checked in.',
+            'Regular hours end at $endLabel. If work continues, apply for '
+            'overtime before $byLabel and stay checked in.',
         scheduledAt: overtimeAt,
         localShiftReminder: 'overtime',
       );
@@ -366,8 +374,8 @@ class PushNotificationService {
         id: _checkoutReminderId,
         title: 'Regular hours ended',
         body:
-            'Check out with location on by 5:45 PM, or you are checked out '
-            'automatically. Still working? Apply for overtime before 5:45 PM '
+            'Check out with location on by $byLabel, or you are checked out '
+            'automatically. Still working? Apply for overtime before $byLabel '
             'instead, and check out when you finish.',
         scheduledAt: checkoutAt,
         localShiftReminder: 'checkout',

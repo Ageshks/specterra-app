@@ -242,7 +242,7 @@ class _RequestCard extends StatelessWidget {
         ),
         if (request.endLabel.isNotEmpty)
           Text(
-            'From 5:30 PM to ${request.endLabel}',
+            'From ${request.startLabel} to ${request.endLabel}',
             style: const TextStyle(color: AppColors.muted, fontSize: 12),
           ),
         if (request.netOvertimeMinutes case final net?)

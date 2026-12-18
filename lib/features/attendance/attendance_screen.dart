@@ -11,6 +11,7 @@ import '../../widgets/common_widgets.dart';
 import '../../widgets/staff_widgets.dart';
 import '../dashboard/attendance_card.dart';
 import 'attendance_history_screen.dart';
+import 'early_start_screen.dart';
 
 /// "Attendance" tab (spec §10, §19).
 ///
@@ -80,6 +81,16 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             const SectionHeader(title: 'Overtime'),
             OvertimePreview(records: overtime),
             const SizedBox(height: 20),
+            SecondaryButton(
+              label: 'REQUEST EARLY CHECK-IN',
+              icon: Icons.wb_twilight_rounded,
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const EarlyStartScreen(),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
             SecondaryButton(
               label: 'VIEW ATTENDANCE HISTORY',
               icon: Icons.history_rounded,

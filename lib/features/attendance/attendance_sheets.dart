@@ -271,11 +271,11 @@ class _CheckInSheetState extends State<_CheckInSheet> {
           ),
           const SizedBox(height: 12),
         ],
-        const InfoCallout(
+        InfoCallout(
           icon: Icons.waving_hand_rounded,
           message:
               'Ready to start your workday? Check-in is open '
-              '${AttendanceTiming.checkInWindowsText}.',
+              '${AttendanceTiming.windowsTextOn(DateTime.now())}.',
         ),
         const SizedBox(height: 20),
         PrimaryButton(

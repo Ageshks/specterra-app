@@ -126,7 +126,7 @@ class _OvertimeSummary extends StatelessWidget {
                 child: Text(
                   entry.endLabel.isEmpty
                       ? 'Overtime'
-                      : 'Overtime 5:30 PM – ${entry.endLabel}',
+                      : 'Overtime ${entry.startLabel} – ${entry.endLabel}',
                   style: const TextStyle(
                     color: AppColors.ink,
                     fontSize: 12.5,
@@ -175,7 +175,12 @@ class _Metrics extends StatelessWidget {
       return _Row(
         children: [
           _Metric(label: 'Current Time', value: Formatters.time(now)),
-          _Metric(label: 'Shift Starts', value: _shiftStartLabel),
+          _Metric(
+            label: 'Shift Starts',
+            value: AttendanceTiming.clockLabel(
+              AttendanceTiming.shiftStartOn(now),
+            ),
+          ),
         ],
       );
     }
@@ -223,8 +228,6 @@ class _Metrics extends StatelessWidget {
       ],
     );
   }
-
-  static const String _shiftStartLabel = '09:00 AM';
 }
 
 class _Row extends StatelessWidget {

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 
+import '../../core/attendance_policy.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/api_endpoints.dart';
 import '../../core/utils/formatters.dart';
@@ -393,8 +394,20 @@ class StaffRepository {
       if (recordJson != null) {
         final parsed = AttendanceRecord.fromJson(recordJson);
         _today = parsed;
+        if (parsed.isCheckedIn && parsed.shiftStartMinutes != null) {
+          // Checked in: the day's start is on the record.
+          AttendanceTiming.setTodayShift(
+            DateTime.now(),
+            parsed.shiftStartMinutes == AttendanceTiming.workdayStartMinutes
+                ? null
+                : parsed.shiftStartMinutes,
+          );
+        } else {
+          await _loadTodayEarlyStart();
+        }
         return parsed;
       }
+      await _loadTodayEarlyStart();
     } on ApiException catch (error) {
       if (error.statusCode == 404) {
         // No record yet — leave _today as-is so the UI can show "not checked in".
@@ -433,7 +446,82 @@ class StaffRepository {
     if (json == null) {
       throw const FormatException('Invalid overtime eligibility response.');
     }
-    return OvertimeEligibility.fromJson(json);
+    final eligibility = OvertimeEligibility.fromJson(json);
+    final start = eligibility.shiftStartMinutes;
+    if (start != null) {
+      AttendanceTiming.setTodayShift(
+        DateTime.now(),
+        start == AttendanceTiming.workdayStartMinutes ? null : start,
+      );
+    }
+    return eligibility;
+  }
+
+  /// Today's approved early start, from `GET /attendance/check-in-window`,
+  /// so check-in opens at that time. Best effort: on failure the regular
+  /// windows stay.
+  Future<void> _loadTodayEarlyStart() async {
+    try {
+      final json = _asMap(await _api.get('/attendance/check-in-window'));
+      final match = RegExp(
+        r'^(\d{2}):(\d{2})',
+      ).firstMatch(json?['earlyStart']?.toString() ?? '');
+      AttendanceTiming.setTodayShift(
+        DateTime.now(),
+        match == null ? null : int.parse(match[1]!) * 60 + int.parse(match[2]!),
+      );
+    } on Object catch (_) {}
+  }
+
+  // --- Early check-in ---------------------------------------------------
+
+  /// The signed-in staff member's early check-in requests, newest first.
+  Future<List<EarlyStartRequest>> fetchEarlyStarts() async {
+    final raw = await _api.get(
+      '/early-starts',
+      query: {'limit': '100', if (isManager) 'mine': 'true'},
+    );
+    return _asList(raw).map(EarlyStartRequest.fromJson).toList();
+  }
+
+  /// Asks to start [date] early at [startTime] (`HH:mm`, 06:00–08:30).
+  Future<Result<EarlyStartRequest>> requestEarlyStart({
+    required DateTime date,
+    required String startTime,
+    String reason = '',
+  }) async {
+    try {
+      final raw = await _api.post(
+        '/early-starts',
+        body: {
+          'date':
+              '${date.year.toString().padLeft(4, '0')}-'
+              '${date.month.toString().padLeft(2, '0')}-'
+              '${date.day.toString().padLeft(2, '0')}',
+          'startTime': startTime,
+          if (reason.trim().isNotEmpty) 'reason': reason.trim(),
+        },
+      );
+      final json = _asMap(raw);
+      if (json == null) return const Failure('Could not send the request.');
+      return Success(EarlyStartRequest.fromJson(json));
+    } on ApiException catch (error) {
+      return Failure(error.message);
+    }
+  }
+
+  Future<Result<EarlyStartRequest>> cancelEarlyStart(String id) async {
+    try {
+      final raw = await _api.patch(
+        '/early-starts/${Uri.encodeComponent(id)}/cancel',
+      );
+      final json = _asMap(raw);
+      if (json == null) return const Failure('Could not cancel the request.');
+      await _loadTodayEarlyStart();
+      return Success(EarlyStartRequest.fromJson(json));
+    } on ApiException catch (error) {
+      return Failure(error.message);
+    }
   }
 
   Future<List<OvertimeEntry>> fetchOvertimeRequests({

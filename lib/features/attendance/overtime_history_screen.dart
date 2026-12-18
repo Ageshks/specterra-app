@@ -83,16 +83,18 @@ class _OvertimeHistoryScreenState extends State<OvertimeHistoryScreen> {
       return;
     }
     final reason = TextEditingController();
-    // Overtime always starts when regular hours end (5:30 PM), so staff only
-    // choose when they expect to finish.
-    const start = AttendanceTiming.workdayEndMinutes;
+    // Overtime always starts when regular hours end (5:30 PM, earlier after
+    // an early start), so staff only choose when they expect to finish.
+    final start =
+        eligibility.startMinutes ?? AttendanceTiming.shiftEndOn(DateTime.now());
+    final startLabel = AttendanceTiming.clockLabel(start);
     TimeOfDay? end;
     String? timeError;
     final formKey = GlobalKey<FormState>();
 
     String? validateSpan() {
       if (end == null) return 'Select when you expect to finish.';
-      if (_minutes(end!) <= start) return 'End time must be after 5:30 PM.';
+      if (_minutes(end!) <= start) return 'End time must be after $startLabel.';
       return null;
     }
 
@@ -123,11 +125,14 @@ class _OvertimeHistoryScreenState extends State<OvertimeHistoryScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Overtime starts at 5:30 PM once it is approved. It first '
-                      'makes up any hours you are short of 8h 30m today; the '
-                      'rest counts as overtime.',
-                      style: TextStyle(color: AppColors.muted, fontSize: 12.5),
+                    Text(
+                      'Overtime starts at $startLabel once it is approved. It '
+                      'first makes up any hours you are short of 8h 30m today; '
+                      'the rest counts as overtime.',
+                      style: const TextStyle(
+                        color: AppColors.muted,
+                        fontSize: 12.5,
+                      ),
                     ),
                     const SizedBox(height: 12),
                     Text(
@@ -314,12 +319,13 @@ class _OvertimeHistoryScreenState extends State<OvertimeHistoryScreen> {
         : ' Check out with location on when you finish, by '
               '${AttendanceTiming.clockLabel(AttendanceTiming.minutesOfDayIst(by))}.';
     final until = request.endLabel.isEmpty ? '' : ' until ${request.endLabel}';
+    final from = request.startLabel;
     return switch (request.status.toUpperCase()) {
       'APPROVED' =>
-        'Your overtime is approved. You can work from 5:30 PM$until.$checkOut',
+        'Your overtime is approved. You can work from $from$until.$checkOut',
       'PENDING' =>
-        'Your request to work from 5:30 PM$until is waiting for approval. '
-            'Time after 5:30 PM counts only once it is approved.$checkOut',
+        'Your request to work from $from$until is waiting for approval. '
+            'Time after $from counts only once it is approved.$checkOut',
       _ => 'Your overtime request was not approved.',
     };
   }
@@ -340,19 +346,30 @@ class _OvertimeHistoryScreenState extends State<OvertimeHistoryScreen> {
     final now = DateTime.now();
     final notOpenYet = eligibility.eligibleAt?.isAfter(now) ?? false;
     final closed = !(eligibility.applicationDeadline?.isAfter(now) ?? true);
+    final end = AttendanceTiming.clockLabel(
+      eligibility.startMinutes ?? AttendanceTiming.shiftEndOn(now),
+    );
+    final applyFrom = AttendanceTiming.clockLabel(
+      (eligibility.startMinutes ?? AttendanceTiming.shiftEndOn(now)) -
+          AttendanceTiming.checkOutGraceMinutes,
+    );
+    final applyUntil = AttendanceTiming.clockLabel(
+      (eligibility.startMinutes ?? AttendanceTiming.shiftEndOn(now)) +
+          AttendanceTiming.checkOutGraceMinutes,
+    );
     final details = eligibility.checkInTime == null
         ? 'You have not checked in today, so overtime cannot be requested.'
         : request != null
         ? _requestText(request)
         : notOpenYet
-        ? 'You can apply for overtime between 5:15 PM and 5:45 PM.'
+        ? 'You can apply for overtime between $applyFrom and $applyUntil.'
         : closed
-        ? 'Overtime applications closed at 5:45 PM today.'
+        ? 'Overtime applications closed at $applyUntil today.'
         : !eligibility.hasOngoingWork
         ? 'Overtime can be requested only while you have work in progress, '
-              'or for work you completed after 5:30 PM.'
+              'or for work you completed after $end.'
         : eligibility.canApply
-        ? 'Still working? Apply before 5:45 PM. Overtime starts at 5:30 PM '
+        ? 'Still working? Apply before $applyUntil. Overtime starts at $end '
               'once it is approved.'
         : 'You are not currently eligible to apply.';
     return AppCard(
@@ -433,6 +450,11 @@ String _splitText({required int total, required int makesUp}) {
 class _OvertimeReminderNotice extends StatelessWidget {
   const _OvertimeReminderNotice();
 
+  static String get _end =>
+      AttendanceTiming.clockLabel(AttendanceTiming.shiftEndOn(DateTime.now()));
+  static String get _by =>
+      AttendanceTiming.clockLabel(AttendanceTiming.checkOutByOn(DateTime.now()));
+
   @override
   Widget build(BuildContext context) => AppCard(
     child: Row(
@@ -443,13 +465,13 @@ class _OvertimeReminderNotice extends StatelessWidget {
           color: AppColors.primary,
         ),
         const SizedBox(width: 10),
-        const Expanded(
+        Expanded(
           child: Text(
-            'Regular hours end at 5:30 PM. Check out with location on by '
-            '5:45 PM, or you are checked out automatically. If your work '
-            'continues, apply for overtime here before 5:45 PM instead, and '
+            'Regular hours end at $_end. Check out with location on by '
+            '$_by, or you are checked out automatically. If your work '
+            'continues, apply for overtime here before $_by instead, and '
             'check out when you finish.',
-            style: TextStyle(
+            style: const TextStyle(
               color: AppColors.ink,
               fontSize: 13,
               height: 1.4,

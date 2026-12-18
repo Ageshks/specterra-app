@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/models.dart';
 import '../../features/attendance/attendance_screen.dart';
+import '../../features/attendance/early_start_screen.dart';
 import '../../features/attendance/overtime_approvals_screen.dart';
 import '../../features/attendance/overtime_history_screen.dart';
 import '../../features/dashboard/office_tasks_screen.dart';
@@ -28,6 +29,11 @@ Future<bool> openNotificationTarget(
 
   void push(Widget screen) =>
       navigator.push(MaterialPageRoute<void>(builder: (_) => screen));
+
+  if (reference == 'earlystart' || kind.startsWith('EARLY_START')) {
+    push(const EarlyStartScreen());
+    return true;
+  }
 
   if (reference == 'officetask' || kind.startsWith('OFFICE_TASK')) {
     push(const OfficeTasksScreen());

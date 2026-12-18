@@ -6,6 +6,7 @@ import '../../data/models/models.dart';
 import '../../state/app_controller.dart';
 import '../../widgets/common_widgets.dart';
 import '../../widgets/staff_widgets.dart';
+import '../attendance/early_start_screen.dart';
 import '../manager/manager_transfers_screen.dart';
 import '../transfer/transfer_history_screen.dart';
 import '../unified_home_screen.dart';
@@ -263,6 +264,17 @@ class _ToolsTile extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Column(
         children: [
+          _Row(
+            icon: Icons.wb_twilight_rounded,
+            label: 'Early Check-in',
+            detail: 'Start early for a distant site',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const EarlyStartScreen(),
+              ),
+            ),
+          ),
+          const Divider(height: 1, color: AppColors.border),
           _Row(
             icon: Icons.swap_horiz_rounded,
             label: 'Transfer History',

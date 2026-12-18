@@ -1279,6 +1279,7 @@ class AttendanceRecord {
     this.overtimeUsedForShortfall = 0,
     this.overtimeEndsAt,
     this.checkOutBy,
+    this.shiftStartMinutes,
   });
 
   /// A blank "not checked in" record for [date].
@@ -1296,7 +1297,8 @@ class AttendanceRecord {
       netOvertimeMinutes = 0,
       overtimeUsedForShortfall = 0,
       overtimeEndsAt = null,
-      checkOutBy = null;
+      checkOutBy = null,
+      shiftStartMinutes = null;
 
   final String id;
   final DateTime date;
@@ -1320,6 +1322,11 @@ class AttendanceRecord {
 
   /// While checked in: last minute to check out before the server does it.
   final DateTime? checkOutBy;
+
+  /// Start of this day's regular hours in minutes after IST midnight: 540
+  /// (9:00) normally, earlier after an approved early check-in. Null when the
+  /// server did not say.
+  final int? shiftStartMinutes;
 
   bool get isCheckedIn => checkIn != null;
   bool get isCheckedOut => checkOut != null;
@@ -1356,6 +1363,7 @@ class AttendanceRecord {
       overtimeUsedForShortfall: overtimeUsedForShortfall,
       overtimeEndsAt: overtimeEndsAt,
       checkOutBy: checkOutBy,
+      shiftStartMinutes: shiftStartMinutes,
     );
   }
 
@@ -1448,6 +1456,7 @@ class AttendanceRecord {
           int.tryParse(pick(['overtimeUsedForShortfall'])) ?? 0,
       overtimeEndsAt: pickTime(['overtimeEndsAt']),
       checkOutBy: pickTime(['checkOutBy']),
+      shiftStartMinutes: _hhmmMinutes(pick(['shiftStart'])),
       isAutoCheckedOut:
           json['checkOutLocationSource'] == 'LAST_KNOWN' ||
           json['isAutoCheckedOut'] == true ||
@@ -1456,7 +1465,9 @@ class AttendanceRecord {
           (checkOut != null &&
               json['checkOutLocationSource'] != 'DEVICE' &&
               AttendanceTiming.minutesOfDayIst(checkOut) ==
-                  AttendanceTiming.workdayEndMinutes &&
+                  (_hhmmMinutes(pick(['shiftStart'])) ??
+                          AttendanceTiming.workdayStartMinutes) +
+                      AttendanceTiming.requiredDailyMinutes &&
               checkOut.toUtc().second == 0),
     );
   }
@@ -1482,12 +1493,16 @@ class OvertimeEntry {
     this.remarks = '',
     this.requestedMinutes = 0,
     this.endLabel = '',
+    this.startLabel = '5:30 PM',
     this.netOvertimeMinutes,
     this.overtimeUsedForShortfall = 0,
   });
 
-  /// Planned finish, e.g. `7:30 PM`. Overtime always starts at 5:30 PM.
+  /// Planned finish, e.g. `7:30 PM`.
   final String endLabel;
+
+  /// When the overtime starts, e.g. `5:30 PM` (earlier after an early start).
+  final String startLabel;
 
   /// Overtime left after making up the 8 h 30 min day; for a pending request,
   /// what approving it would give. Null when the server did not send it.
@@ -1584,6 +1599,7 @@ class OvertimeEntry {
       requestedMinutes:
           (pickDouble(['requestedMinutes', 'durationMinutes']) ?? 0).round(),
       endLabel: _clockLabel(end),
+      startLabel: _clockLabel(start).isEmpty ? '5:30 PM' : _clockLabel(start),
       netOvertimeMinutes: pickDouble(['netOvertimeMinutes'])?.round(),
       overtimeUsedForShortfall:
           (pickDouble(['overtimeUsedForShortfall']) ?? 0).round(),
@@ -1615,7 +1631,16 @@ class OvertimeEligibility {
     this.hasOngoingWork = false,
     this.canApply = false,
     this.existingRequest,
+    this.startMinutes,
+    this.shiftStartMinutes,
   });
+
+  /// When overtime starts today (end of regular hours), minutes after IST
+  /// midnight; null from older servers (then 5:30 PM).
+  final int? startMinutes;
+
+  /// Start of today's regular hours (earlier after an approved early start).
+  final int? shiftStartMinutes;
 
   final String employeeId;
   final DateTime date;
@@ -1647,9 +1672,70 @@ class OvertimeEligibility {
           int.tryParse(json['shortfallMinutes']?.toString() ?? '') ?? 0,
       hasOngoingWork: json['hasOngoingWork'] == true,
       canApply: json['canApply'] == true,
+      startMinutes: _hhmmMinutes(json['earliestStartTime']?.toString() ?? ''),
+      shiftStartMinutes: _hhmmMinutes(json['shiftStart']?.toString() ?? ''),
       existingRequest: request is Map
           ? OvertimeEntry.fromJson(Map<String, dynamic>.from(request))
           : null,
+    );
+  }
+}
+
+/// Early check-in request from `GET /early-starts`: a day that starts early
+/// (6:00–8:30) so staff can travel to a distant site.
+@immutable
+class EarlyStartRequest {
+  const EarlyStartRequest({
+    required this.id,
+    required this.date,
+    required this.startTime,
+    required this.status,
+    this.reason = '',
+    this.decisionNote = '',
+    this.checkInFrom = '',
+    this.checkInUntil = '',
+    this.dayEnds = '',
+    this.overtimeApplyFrom = '',
+    this.overtimeApplyUntil = '',
+  });
+
+  final String id;
+
+  /// The working day (date only).
+  final DateTime date;
+
+  /// `07:00`.
+  final String startTime;
+
+  /// PENDING, APPROVED, REJECTED or CANCELLED.
+  final String status;
+  final String reason;
+  final String decisionNote;
+
+  /// Clock labels worked out by the server, e.g. `7:00 AM`, `3:30 PM`.
+  final String checkInFrom;
+  final String checkInUntil;
+  final String dayEnds;
+  final String overtimeApplyFrom;
+  final String overtimeApplyUntil;
+
+  bool get isOpen => status == 'PENDING' || status == 'APPROVED';
+
+  factory EarlyStartRequest.fromJson(Map<String, dynamic> json) {
+    String text(String key) => json[key]?.toString() ?? '';
+    final date = DateTime.tryParse(text('date')) ?? DateTime.now();
+    return EarlyStartRequest(
+      id: text('id'),
+      date: DateTime(date.year, date.month, date.day),
+      startTime: text('startTime'),
+      status: text('status').toUpperCase(),
+      reason: text('reason') == 'null' ? '' : text('reason'),
+      decisionNote: text('decisionNote') == 'null' ? '' : text('decisionNote'),
+      checkInFrom: text('checkInFrom'),
+      checkInUntil: text('checkInUntil'),
+      dayEnds: text('dayEnds'),
+      overtimeApplyFrom: text('overtimeApplyFrom'),
+      overtimeApplyUntil: text('overtimeApplyUntil'),
     );
   }
 }
@@ -1875,6 +1961,12 @@ class OfficeTask {
       completedAt: DateTime.tryParse(json['completedAt']?.toString() ?? ''),
     );
   }
+}
+
+/// `07:00` or `07:00:00` → 420; null when the value is not a clock time.
+int? _hhmmMinutes(String value) {
+  final match = RegExp(r'^(\d{1,2}):(\d{2})').firstMatch(value);
+  return match == null ? null : int.parse(match[1]!) * 60 + int.parse(match[2]!);
 }
 
 String _calendarDateKey(DateTime date) =>
